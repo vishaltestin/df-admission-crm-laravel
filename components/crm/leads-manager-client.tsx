@@ -16,6 +16,19 @@ import {
 } from "@tanstack/react-table"
 import { toast } from "sonner"
 import { formatDateShort, formatDateTime } from "@/lib/serialize"
+import { downloadBase64FileClient } from "@/lib/excel"
+import {
+  bulkMutateLeadsAction,
+  createLeadAction,
+  exportLeadsAction,
+  getLeadPreferencesAction,
+  getLeadsAction,
+  mutateLeadPreferencesAction,
+} from "@/app/actions/leads"
+import {
+  getLeadDetailAction,
+  mutateLeadDetailAction,
+} from "@/app/actions/lead-detail"
 import { useConfirmDelete } from "@/components/ui/confirm-delete-dialog"
 import { LeadCreateApiModal } from "@/components/crm/lead-create-api-modal"
 import { FormSelect } from "@/components/ui/form-select"
@@ -299,54 +312,42 @@ export function LeadsManagerClient({ initialMaster, roleSlug, userEmail, userNam
   const searchTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
     null
   )
-  const abortRef = React.useRef<AbortController | null>(null)
+  const reqSeqRef = React.useRef(0)
 
   const fetchPreferences = React.useCallback(async () => {
-    const res = await fetch("/api/leads/preferences")
-    if (res.ok) {
-      const data = await res.json()
-      if (Array.isArray(data.columns) && data.columns.length > 0) {
-        setSelectedColumns(data.columns)
-      }
-      if (Array.isArray(data.savedFilters)) {
-        setSavedFilters(data.savedFilters)
-      }
+    const data = await getLeadPreferencesAction()
+    if (Array.isArray(data.columns) && data.columns.length > 0) {
+      setSelectedColumns(data.columns)
+    }
+    if (Array.isArray(data.savedFilters)) {
+      setSavedFilters(data.savedFilters)
     }
   }, [])
 
   const fetchLeads = React.useCallback(
     async (overrideFilters?: typeof filters, overrideSearch?: string) => {
-      if (abortRef.current) {
-        abortRef.current.abort()
-      }
-      const controller = new AbortController()
-      abortRef.current = controller
-
+      const seq = ++reqSeqRef.current
       setLoading(true)
       try {
         const activeF = overrideFilters ?? filtersRef.current
-        const q = new URLSearchParams()
+        const q: Record<string, string> = {}
         const sVal =
           overrideSearch !== undefined ? overrideSearch : searchRef.current
-        if (sVal.trim()) q.set("search", sVal.trim())
+        if (sVal.trim()) q.search = sVal.trim()
         for (const [k, v] of Object.entries(activeF)) {
-          if (v) q.set(k, v)
+          if (v) q[k] = v
         }
-        const res = await fetch(`/api/leads?${q.toString()}`, {
-          signal: controller.signal,
-        })
-        if (res.ok) {
-          const data = await res.json()
+        const data = await getLeadsAction(q)
+        if (seq !== reqSeqRef.current) return
+        if (data.ok) {
           setLeads(Array.isArray(data.items) ? data.items : [])
           setHasLoadedOnce(true)
           if (overrideFilters !== undefined || overrideSearch !== undefined) {
             setPagination((prev) => ({ ...prev, pageIndex: 0 }))
           }
         }
-      } catch (err) {
-        if ((err as Error)?.name === "AbortError") return
       } finally {
-        if (abortRef.current === controller) {
+        if (seq === reqSeqRef.current) {
           setLoading(false)
           setHasLoadedOnce(true)
         }
@@ -360,7 +361,6 @@ export function LeadsManagerClient({ initialMaster, roleSlug, userEmail, userNam
     fetchLeads()
     return () => {
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
-      if (abortRef.current) abortRef.current.abort()
     }
   }, [fetchPreferences, fetchLeads])
 
@@ -908,9 +908,8 @@ export function LeadsManagerClient({ initialMaster, roleSlug, userEmail, userNam
   async function loadLeadActivities(leadId: number) {
     setNoteActivitiesLoading(true)
     try {
-      const res = await fetch(`/api/leads/${leadId}`)
-      if (res.ok) {
-        const d = await res.json()
+      const d = await getLeadDetailAction(leadId)
+      if (d && d.ok) {
         setNotePrevNotes(Array.isArray(d.notes) ? d.notes : [])
         setNotePrevActivities(Array.isArray(d.activities) ? d.activities : [])
       }
@@ -953,13 +952,9 @@ export function LeadsManagerClient({ initialMaster, roleSlug, userEmail, userNam
 
   async function handleQuickLeadSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const res = await fetch("/api/leads", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...qlForm,
-        upload_via: quickLeadMode,
-      }),
+    const res = await createLeadAction({
+      ...qlForm,
+      upload_via: quickLeadMode,
     })
     if (res.ok) {
       toast.success("Quick Lead created successfully!")
@@ -985,14 +980,12 @@ export function LeadsManagerClient({ initialMaster, roleSlug, userEmail, userNam
     }
   }
 
-  async function runBulkOrSingleApi(payload: Record<string, unknown>, onDone: () => void) {
-    const res = await fetch("/api/leads/bulk", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: targetLeadIds, ...payload }),
-    })
-    const data = await res.json()
-    if (res.ok) {
+  async function runBulkOrSingleApi(
+    payload: Record<string, unknown>,
+    onDone: () => void
+  ) {
+    const data = await bulkMutateLeadsAction({ ids: targetLeadIds, ...payload })
+    if (data.ok) {
       toast.success(data.message || "Updated successfully")
       setSelectedIds([])
       onDone()
@@ -1005,10 +998,9 @@ export function LeadsManagerClient({ initialMaster, roleSlug, userEmail, userNam
   async function handleAddSingleNote(e: React.FormEvent) {
     e.preventDefault()
     if (!targetLeadIds[0] || !noteText.trim()) return
-    const res = await fetch(`/api/leads/${targetLeadIds[0]}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "add_note", note: noteText.slice(0, 1024) }),
+    const res = await mutateLeadDetailAction(targetLeadIds[0], {
+      action: "add_note",
+      note: noteText.slice(0, 1024),
     })
     if (res.ok) {
       toast.success("Note added to lead")
@@ -1019,10 +1011,9 @@ export function LeadsManagerClient({ initialMaster, roleSlug, userEmail, userNam
   }
 
   async function handleSaveColumns() {
-    await fetch("/api/leads/preferences", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "save_columns", columns: selectedColumns }),
+    await mutateLeadPreferencesAction({
+      action: "save_columns",
+      columns: selectedColumns,
     })
     toast.success("Column preferences saved!")
     setColumnModalOpen(false)
@@ -1033,14 +1024,10 @@ export function LeadsManagerClient({ initialMaster, roleSlug, userEmail, userNam
       toast.warning("Enter a filter name first")
       return
     }
-    const res = await fetch("/api/leads/preferences", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "save_filter",
-        name: newFilterName,
-        filters,
-      }),
+    const res = await mutateLeadPreferencesAction({
+      action: "save_filter",
+      name: newFilterName,
+      filters,
     })
     if (res.ok) {
       toast.success(`Saved filter "${newFilterName}"`)
@@ -1088,17 +1075,27 @@ export function LeadsManagerClient({ initialMaster, roleSlug, userEmail, userNam
     }
   }
 
-  function handleDownloadCsv() {
+  async function handleDownloadLeads(fmt: "xlsx" | "csv" = "xlsx") {
     setGearOpen(false)
-    const q = new URLSearchParams()
-    q.set("export", "csv")
+    const q: Record<string, string> = { export: fmt }
     if (selectedIds.length > 0) {
-      q.set("ids", selectedIds.join(","))
+      q.ids = selectedIds.join(",")
     } else if (search.trim()) {
-      q.set("search", search.trim())
+      q.search = search.trim()
     }
-    window.open(`/api/leads?${q.toString()}`, "_blank")
-    toast.success("Downloading CSV export...")
+    const t = toast.loading(`Generating ${fmt.toUpperCase()} export...`)
+    const res = await exportLeadsAction(q)
+    toast.dismiss(t)
+    if (res.ok && res.base64 && res.fileName && res.contentType) {
+      downloadBase64FileClient({
+        fileName: res.fileName,
+        contentType: res.contentType,
+        base64: res.base64,
+      })
+      toast.success(`Downloaded ${res.fileName}`)
+    } else {
+      toast.error(res.error || "Export failed")
+    }
   }
 
   return (
@@ -1151,13 +1148,9 @@ export function LeadsManagerClient({ initialMaster, roleSlug, userEmail, userNam
                     description:
                       "Are you sure you want to delete this saved filter preset?",
                     onConfirm: async () => {
-                      await fetch("/api/leads/preferences", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          action: "delete_filter",
-                          id: activeSavedFilterId,
-                        }),
+                      await mutateLeadPreferencesAction({
+                        action: "delete_filter",
+                        id: activeSavedFilterId,
                       })
                       setActiveSavedFilterId("")
                       fetchPreferences()
@@ -1225,11 +1218,18 @@ export function LeadsManagerClient({ initialMaster, roleSlug, userEmail, userNam
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52 text-xs">
                 <DropdownMenuItem
-                  onClick={handleDownloadCsv}
+                  onClick={() => handleDownloadLeads("xlsx")}
+                  className="cursor-pointer gap-2 text-xs"
+                >
+                  <i className="ri-file-excel-2-line text-[#0ab39c]" />
+                  Export Excel (.xlsx)
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => handleDownloadLeads("csv")}
                   className="cursor-pointer gap-2 text-xs"
                 >
                   <i className="ri-download-2-line text-muted-foreground" />
-                  Download Leads
+                  Export CSV (.csv)
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() =>

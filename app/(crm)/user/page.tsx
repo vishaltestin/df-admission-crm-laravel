@@ -1,5 +1,7 @@
 "use client"
 
+import { getUacAction, mutateUacAction } from "@/app/actions/uac"
+
 import * as React from "react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -81,8 +83,8 @@ export default function UsersManagementPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const r = await fetch("/api/uac?entity=users")
-      const d = await r.json()
+      const r = await getUacAction("entity=users")
+      const d = r
       setUsers(d.items || [])
       setRoles(d.roles || [])
       setDesignations(d.designations || [])
@@ -185,18 +187,14 @@ export default function UsersManagementPage() {
       }
     }
 
-    const res = await fetch("/api/uac", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateUacAction({
         entity: "users",
         action: editing ? "update" : "create",
         id: editing?.id,
         ...form,
         password: !editing || changePassword ? form.password : "",
-      }),
-    })
-    const data = await res.json().catch(() => ({}))
+      })
+    const data = res
     if (!res.ok) {
       toast.error(data.error || "Failed to save user")
       return
@@ -209,18 +207,14 @@ export default function UsersManagementPage() {
 
   async function savePermissions() {
     if (!permModalUser?.role_id) return
-    await fetch("/api/uac", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    await mutateUacAction({
         entity: "roles",
         action: "update",
         id: permModalUser.role_id,
         permission_type:
           selectedPerms.length === PERMISSION_MODULES.length ? "all" : "custom",
         permissions: selectedPerms,
-      }),
-    })
+      })
     toast.success(`Updated permissions for ${permModalUser.role_name}`)
     setPermModalUser(null)
     load()
@@ -232,15 +226,11 @@ export default function UsersManagementPage() {
       title: `Delete ${selectedIds.length} Selected User(s)?`,
       description: `Are you sure you want to permanently delete ${selectedIds.length} selected user account(s)?`,
       onConfirm: async () => {
-        const res = await fetch("/api/uac", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const res = await mutateUacAction({
             entity: "users",
             action: "bulk_delete",
             ids: selectedIds,
-          }),
-        })
+          })
         if (res.ok) {
           toast.success("Selected users deleted")
           setSelectedIds([])
@@ -465,20 +455,16 @@ export default function UsersManagementPage() {
                         u.lname || ""
                       }" (${u.email})? This action cannot be undone.`,
                       onConfirm: async () => {
-                        const res = await fetch("/api/uac", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
+                        const res = await mutateUacAction({
                             entity: "users",
                             action: "delete",
                             id: u.id,
-                          }),
-                        })
+                          })
                         if (res.ok) {
                           toast.success("User deleted")
                           load()
                         } else {
-                          const d = await res.json().catch(() => ({}))
+                          const d = res
                           toast.error(d.error || "Failed to delete user")
                         }
                       },

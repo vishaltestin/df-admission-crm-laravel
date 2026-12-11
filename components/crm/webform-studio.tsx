@@ -3,6 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { useForm, useFieldArray, Controller } from "react-hook-form"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
 import { useConfirmDelete } from "@/components/ui/confirm-delete-dialog"
@@ -14,6 +15,10 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FormSelect } from "@/components/ui/form-select"
+import {
+  getCrmResourceAction,
+  mutateCrmResourceAction,
+} from "@/app/actions/crm-resources"
 
 const ALLOWED_TYPES = [
   "text",
@@ -50,6 +55,30 @@ type WebFormAttr = {
   default_value: string
 }
 
+interface WebFormStudioValues {
+  title: string
+  description: string
+  submit_button_label: string
+  submit_success_action: "message" | "redirect"
+  success_message: string
+  redirect_url: string
+  create_lead: boolean
+  background_color: string
+  form_background_color: string
+  form_title_color: string
+  form_submit_button_color: string
+  attribute_label_color: string
+  lead_source_id: string
+  lead_campaign_id: string
+  pipeline_id: string
+  type_id: string
+  application_form_id: string
+  attributes: WebFormAttr[]
+}
+
+const DEFAULT_THANK_YOU =
+  "Thanks for your time. Our team will contact you soon."
+
 const DEFAULT_ATTRS: WebFormAttr[] = [
   {
     name: "name",
@@ -83,6 +112,15 @@ const DEFAULT_ATTRS: WebFormAttr[] = [
   },
 ]
 
+function looksLikeUrl(val: string | null | undefined): boolean {
+  const s = String(val || "").trim()
+  return (
+    s.startsWith("http://") ||
+    s.startsWith("https://") ||
+    s.startsWith("/")
+  )
+}
+
 export function WebFormStudio({ editId }: { editId?: string }) {
   const router = useRouter()
   const { confirmDelete, DeleteDialog } = useConfirmDelete()
@@ -95,32 +133,42 @@ export function WebFormStudio({ editId }: { editId?: string }) {
     appForms: [],
   })
 
-  const [form, setForm] = React.useState({
-    title: "",
-    description: "",
-    submit_button_label: "Submit",
-    submit_success_action: "message",
-    submit_success_content:
-      "Thanks for your time. Our team will contact you soon.",
-    create_lead: true,
-    background_color: "#f7f8f9",
-    form_background_color: "#ffffff",
-    form_title_color: "#263238",
-    form_submit_button_color: "#0e90d9",
-    attribute_label_color: "#546e7a",
-    lead_source_id: "",
-    lead_campaign_id: "",
-    pipeline_id: "",
-    type_id: "",
-    application_form_id: "",
+  const formMethods = useForm<WebFormStudioValues>({
+    defaultValues: {
+      title: "",
+      description: "",
+      submit_button_label: "Submit",
+      submit_success_action: "message",
+      success_message: DEFAULT_THANK_YOU,
+      redirect_url: "",
+      create_lead: true,
+      background_color: "#f7f8f9",
+      form_background_color: "#ffffff",
+      form_title_color: "#263238",
+      form_submit_button_color: "#0e90d9",
+      attribute_label_color: "#546e7a",
+      lead_source_id: "",
+      lead_campaign_id: "",
+      pipeline_id: "",
+      type_id: "",
+      application_form_id: "",
+      attributes: DEFAULT_ATTRS,
+    },
   })
 
-  const [attributes, setAttributes] = React.useState<WebFormAttr[]>(DEFAULT_ATTRS)
+  const { register, control, watch, setValue, reset, handleSubmit } =
+    formMethods
+
+  const { fields, append, remove, swap } = useFieldArray({
+    control,
+    name: "attributes",
+  })
+
+  const watched = watch()
 
   React.useEffect(() => {
-    fetch("/api/crm-resources?resource=formdesk&sub=web_forms")
-      .then((r) => r.json())
-      .then((d) => {
+    getCrmResourceAction({ resource: "formdesk", sub: "web_forms" }).then(
+      (d) => {
         setMeta({
           leadSources: d.leadSources || [],
           campaigns: d.campaigns || [],
@@ -129,20 +177,45 @@ export function WebFormStudio({ editId }: { editId?: string }) {
           appForms: d.appForms || [],
         })
         if (editId) {
-           
           const found = (d.webforms || d.items || []).find(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (wf: any) => String(wf.id) === String(editId)
           )
           if (found) {
-            setForm({
+            const action: "message" | "redirect" =
+              found.submit_success_action === "redirect"
+                ? "redirect"
+                : "message"
+            const rawContent = String(found.submit_success_content || "")
+
+            const attrsList: WebFormAttr[] =
+              Array.isArray(found.attributes) && found.attributes.length > 0
+                ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  found.attributes.map((a: any, idx: number) => ({
+                    name: a.name || "",
+                    placeholder: a.placeholder || "",
+                    type: a.type || "text",
+                    is_required: Boolean(a.is_required),
+                    is_hidden: Boolean(a.is_hidden),
+                    sort_order: Number(a.sort_order ?? idx),
+                    options: a.options || "",
+                    default_value: a.default_value || "",
+                  }))
+                : DEFAULT_ATTRS
+
+            reset({
               title: found.title || "",
               description: found.description || "",
               submit_button_label: found.submit_button_label || "Submit",
-              submit_success_action: found.submit_success_action || "message",
-              submit_success_content:
-                found.submit_success_content ||
-                "Thanks for your time. Our team will contact you soon.",
+              submit_success_action: action,
+              success_message:
+                action === "message"
+                  ? rawContent || DEFAULT_THANK_YOU
+                  : DEFAULT_THANK_YOU,
+              redirect_url:
+                action === "redirect" && looksLikeUrl(rawContent)
+                  ? rawContent
+                  : "",
               create_lead: found.create_lead !== false,
               background_color: found.background_color || "#f7f8f9",
               form_background_color: found.form_background_color || "#ffffff",
@@ -161,71 +234,76 @@ export function WebFormStudio({ editId }: { editId?: string }) {
               application_form_id: found.application_form_id
                 ? String(found.application_form_id)
                 : "",
+              attributes: attrsList,
             })
-            if (Array.isArray(found.attributes) && found.attributes.length > 0) {
-              setAttributes(
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                found.attributes.map((a: any, idx: number) => ({
-                  name: a.name || "",
-                  placeholder: a.placeholder || "",
-                  type: a.type || "text",
-                  is_required: Boolean(a.is_required),
-                  is_hidden: Boolean(a.is_hidden),
-                  sort_order: Number(a.sort_order ?? idx),
-                  options: a.options || "",
-                  default_value: a.default_value || "",
-                }))
-              )
-            }
           }
         }
-      })
-  }, [editId])
-
-  function updateAttr(idx: number, patch: Partial<WebFormAttr>) {
-    setAttributes((prev) =>
-      prev.map((a, i) => (i === idx ? { ...a, ...patch } : a))
+      }
     )
-  }
+  }, [editId, reset])
 
   function moveAttr(idx: number, dir: -1 | 1) {
-    setAttributes((prev) => {
-      const target = idx + dir
-      if (target < 0 || target >= prev.length) return prev
-      const copy = [...prev]
-      const [moved] = copy.splice(idx, 1)
-      copy.splice(target, 0, moved)
-      return copy.map((a, i) => ({ ...a, sort_order: i }))
-    })
+    const target = idx + dir
+    if (target < 0 || target >= fields.length) return
+    swap(idx, target)
   }
 
   function removeAttr(idx: number) {
-    const lower = attributes[idx]?.name.toLowerCase()
+    const lower = watched.attributes?.[idx]?.name?.toLowerCase() || ""
     if (["name", "email", "mobile"].includes(lower)) {
       toast.warning("Name, Email and Mobile are mandatory lead fields.")
       return
     }
-    setAttributes((prev) =>
-      prev.filter((_, i) => i !== idx).map((a, i) => ({ ...a, sort_order: i }))
-    )
+    remove(idx)
   }
 
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault()
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        resource: "web_forms",
-        action: editId ? "update" : "create",
-        id: editId,
-        ...form,
-        attributes,
-      }),
+  async function onSubmit(values: WebFormStudioValues) {
+    let resolvedSuccessContent = values.success_message.trim()
+    if (values.submit_success_action === "redirect") {
+      const targetUrl = values.redirect_url.trim()
+      if (!looksLikeUrl(targetUrl)) {
+        toast.error(
+          "Please enter a valid Redirect Destination URL starting with https:// or http://"
+        )
+        return
+      }
+      resolvedSuccessContent = targetUrl
+    } else if (!resolvedSuccessContent) {
+      resolvedSuccessContent = DEFAULT_THANK_YOU
+    }
+
+    const normalizedAttrs = (values.attributes || []).map((a, idx) => ({
+      ...a,
+      sort_order: idx,
+    }))
+
+    const res = await mutateCrmResourceAction({
+      resource: "web_forms",
+      action: editId ? "update" : "create",
+      id: editId,
+      title: values.title,
+      description: values.description,
+      submit_button_label: values.submit_button_label,
+      submit_success_action: values.submit_success_action,
+      submit_success_content: resolvedSuccessContent,
+      create_lead: values.create_lead,
+      background_color: values.background_color,
+      form_background_color: values.form_background_color,
+      form_title_color: values.form_title_color,
+      form_submit_button_color: values.form_submit_button_color,
+      attribute_label_color: values.attribute_label_color,
+      lead_source_id: values.lead_source_id,
+      lead_campaign_id: values.lead_campaign_id,
+      pipeline_id: values.pipeline_id,
+      type_id: values.type_id,
+      application_form_id: values.application_form_id,
+      attributes: normalizedAttrs,
     })
     if (res.ok) {
       toast.success(editId ? "WebForm updated!" : "WebForm created!")
       router.push("/webforms")
+    } else {
+      toast.error("Failed to save WebForm")
     }
   }
 
@@ -238,14 +316,28 @@ export function WebFormStudio({ editId }: { editId?: string }) {
 
       <div className="grid grid-cols-1 gap-5 text-xs lg:grid-cols-12">
         <Card className="p-5 shadow-xs lg:col-span-8">
-          <form onSubmit={handleSave} className="space-y-4">
-            <div className="flex items-center justify-between border-b border-border pb-2.5">
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
               <h4 className="text-sm font-bold">
                 {editId ? "Edit Webform" : "Create Webform"}
               </h4>
-              <Button asChild size="xs" variant="outline">
-                <Link href="/webforms">← Back to WebForms</Link>
-              </Button>
+              <div className="flex items-center gap-2">
+                {editId && (
+                  <Button
+                    asChild
+                    size="xs"
+                    className="bg-[#0ab39c] text-white hover:bg-[#099885]"
+                  >
+                    <Link href={`/webforms/${editId}/submissions`}>
+                      <i className="ri-inbox-archive-line mr-1" /> View
+                      Submissions
+                    </Link>
+                  </Button>
+                )}
+                <Button asChild size="xs" variant="outline">
+                  <Link href="/webforms">← Back to WebForms</Link>
+                </Button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -253,8 +345,7 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                 <Label className="mb-1 block text-xs">Title *</Label>
                 <Input
                   required
-                  value={form.title}
-                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  {...register("title", { required: true })}
                   placeholder="Admission 2026-27"
                   className="h-9 text-xs"
                 />
@@ -265,10 +356,8 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                 </Label>
                 <Input
                   required
-                  value={form.submit_button_label}
-                  onChange={(e) =>
-                    setForm({ ...form, submit_button_label: e.target.value })
-                  }
+                  {...register("submit_button_label", { required: true })}
+                  placeholder="Submit Enquiry"
                   className="h-9 text-xs"
                 />
               </div>
@@ -278,10 +367,8 @@ export function WebFormStudio({ editId }: { editId?: string }) {
               <Label className="mb-1 block text-xs">Description</Label>
               <Textarea
                 rows={2}
-                value={form.description}
-                onChange={(e) =>
-                  setForm({ ...form, description: e.target.value })
-                }
+                {...register("description")}
+                placeholder="Optional short description shown beneath the form title..."
                 className="text-xs"
               />
             </div>
@@ -291,42 +378,74 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                 <Label className="mb-1 block text-xs">
                   Submit Success Action *
                 </Label>
-                <FormSelect
-                  value={form.submit_success_action}
-                  onChange={(e) =>
-                    setForm({ ...form, submit_success_action: e.target.value })
-                  }
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                >
-                  <option value="message">Display custom message</option>
-                  <option value="redirect">Redirect To Url</option>
-                </FormSelect>
-              </div>
-              <div>
-                <Label className="mb-1 block text-xs">
-                  {form.submit_success_action === "redirect"
-                    ? "Redirect URL *"
-                    : "Message to display *"}
-                </Label>
-                <Input
-                  required
-                  value={form.submit_success_content}
-                  onChange={(e) =>
-                    setForm({ ...form, submit_success_content: e.target.value })
-                  }
-                  className="h-9 text-xs"
+                <Controller
+                  control={control}
+                  name="submit_success_action"
+                  render={({ field }) => (
+                    <FormSelect
+                      value={field.value}
+                      onValueChange={(val) =>
+                        field.onChange(val === "redirect" ? "redirect" : "message")
+                      }
+                      className="h-9 w-full text-xs"
+                    >
+                      <option value="message">Display custom message</option>
+                      <option value="redirect">Redirect To Url</option>
+                    </FormSelect>
+                  )}
                 />
               </div>
+
+              {watched.submit_success_action === "redirect" ? (
+                <div>
+                  <Label className="mb-1 block text-xs font-semibold text-[#405189]">
+                    Redirect Destination URL *
+                  </Label>
+                  <Input
+                    key="redirect-url-input"
+                    required
+                    type="url"
+                    {...register("redirect_url", { required: true })}
+                    placeholder="https://yourinstitute.edu.in/thank-you"
+                    className="h-9 font-mono text-xs"
+                  />
+                  <p className="mt-1 text-[10px] text-muted-foreground">
+                    Example: <code>https://yourinstitute.edu.in/admissions/thank-you</code>
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <Label className="mb-1 block text-xs">
+                    Thank You Message to Display *
+                  </Label>
+                  <Input
+                    key="thank-you-message-input"
+                    required
+                    {...register("success_message", { required: true })}
+                    placeholder="Thanks for your time. Our team will contact you soon."
+                    className="h-9 text-xs"
+                  />
+                  <p className="mt-1 text-[10px] text-muted-foreground">
+                    Shown inside the embedded form card immediately after submission.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
-              <Switch
-                id="wf-create-lead"
-                checked={form.create_lead}
-                onCheckedChange={(v) => setForm({ ...form, create_lead: v })}
+              <Controller
+                control={control}
+                name="create_lead"
+                render={({ field }) => (
+                  <Switch
+                    id="wf-create-lead"
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                )}
               />
               <Label htmlFor="wf-create-lead" className="cursor-pointer text-xs">
-                Create Lead Automatically on Submission
+                Create Lead Automatically on Submission (and increment Lead Weight on repeat inquiries)
               </Label>
             </div>
 
@@ -336,23 +455,20 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                 Customize Webform Colors
               </h5>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                {[
-                  { key: "background_color", label: "Background Color" },
-                  { key: "form_background_color", label: "Form Bg Color" },
-                  { key: "form_title_color", label: "Form Title Color" },
-                  { key: "form_submit_button_color", label: "Button Color" },
-                  { key: "attribute_label_color", label: "Label Color" },
-                ].map((c) => (
+                {(
+                  [
+                    { key: "background_color", label: "Background Color" },
+                    { key: "form_background_color", label: "Form Bg Color" },
+                    { key: "form_title_color", label: "Form Title Color" },
+                    { key: "form_submit_button_color", label: "Button Color" },
+                    { key: "attribute_label_color", label: "Label Color" },
+                  ] as const
+                ).map((c) => (
                   <div key={c.key}>
                     <Label className="mb-1 block text-[11px]">{c.label}</Label>
                     <input
                       type="color"
-                      value={String(
-                        (form as Record<string, unknown>)[c.key] || "#000000"
-                      )}
-                      onChange={(e) =>
-                        setForm({ ...form, [c.key]: e.target.value })
-                      }
+                      {...register(c.key)}
                       className="h-8 w-full cursor-pointer rounded border border-input p-0.5"
                     />
                   </div>
@@ -368,95 +484,113 @@ export function WebFormStudio({ editId }: { editId?: string }) {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <Label className="mb-1 block text-xs">Lead Source</Label>
-                  <FormSelect
-                    value={form.lead_source_id}
-                    onChange={(e) =>
-                      setForm({ ...form, lead_source_id: e.target.value })
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  >
-                    <option value="">Select Source</option>
-                    {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                    {meta.leadSources.map((s: any) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </FormSelect>
+                  <Controller
+                    control={control}
+                    name="lead_source_id"
+                    render={({ field }) => (
+                      <FormSelect
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        className="h-9 w-full text-xs"
+                      >
+                        <option value="">Select Source</option>
+                        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                        {meta.leadSources.map((s: any) => (
+                          <option key={s.id} value={String(s.id)}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </FormSelect>
+                    )}
+                  />
                 </div>
                 <div>
                   <Label className="mb-1 block text-xs">Campaign</Label>
-                  <FormSelect
-                    value={form.lead_campaign_id}
-                    onChange={(e) =>
-                      setForm({ ...form, lead_campaign_id: e.target.value })
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  >
-                    <option value="">Select Campaign</option>
-                    {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                    {meta.campaigns.map((c: any) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </FormSelect>
+                  <Controller
+                    control={control}
+                    name="lead_campaign_id"
+                    render={({ field }) => (
+                      <FormSelect
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        className="h-9 w-full text-xs"
+                      >
+                        <option value="">Select Campaign</option>
+                        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                        {meta.campaigns.map((c: any) => (
+                          <option key={c.id} value={String(c.id)}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </FormSelect>
+                    )}
+                  />
                 </div>
                 <div>
                   <Label className="mb-1 block text-xs">Pipeline</Label>
-                  <FormSelect
-                    value={form.pipeline_id}
-                    onChange={(e) =>
-                      setForm({ ...form, pipeline_id: e.target.value })
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  >
-                    <option value="">Select Pipeline</option>
-                    {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                    {meta.pipelines.map((p: any) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </FormSelect>
+                  <Controller
+                    control={control}
+                    name="pipeline_id"
+                    render={({ field }) => (
+                      <FormSelect
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        className="h-9 w-full text-xs"
+                      >
+                        <option value="">Select Pipeline</option>
+                        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                        {meta.pipelines.map((p: any) => (
+                          <option key={p.id} value={String(p.id)}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </FormSelect>
+                    )}
+                  />
                 </div>
                 <div>
                   <Label className="mb-1 block text-xs">Lead Type</Label>
-                  <FormSelect
-                    value={form.type_id}
-                    onChange={(e) =>
-                      setForm({ ...form, type_id: e.target.value })
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  >
-                    <option value="">Select Lead Type</option>
-                    {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                    {meta.leadTypes.map((t: any) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </FormSelect>
+                  <Controller
+                    control={control}
+                    name="type_id"
+                    render={({ field }) => (
+                      <FormSelect
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        className="h-9 w-full text-xs"
+                      >
+                        <option value="">Select Lead Type</option>
+                        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                        {meta.leadTypes.map((t: any) => (
+                          <option key={t.id} value={String(t.id)}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </FormSelect>
+                    )}
+                  />
                 </div>
                 <div className="sm:col-span-2">
-                  <Label className="mb-1 block text-xs">
-                    Application Form
-                  </Label>
-                  <FormSelect
-                    value={form.application_form_id}
-                    onChange={(e) =>
-                      setForm({ ...form, application_form_id: e.target.value })
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  >
-                    <option value="">Select Application Form</option>
-                    {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                    {meta.appForms.map((af: any) => (
-                      <option key={af.id} value={af.id}>
-                        {af.title} ({af.unique_code})
-                      </option>
-                    ))}
-                  </FormSelect>
+                  <Label className="mb-1 block text-xs">Application Form</Label>
+                  <Controller
+                    control={control}
+                    name="application_form_id"
+                    render={({ field }) => (
+                      <FormSelect
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        className="h-9 w-full text-xs"
+                      >
+                        <option value="">Select Application Form</option>
+                        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                        {meta.appForms.map((af: any) => (
+                          <option key={af.id} value={String(af.id)}>
+                            {af.title} ({af.unique_code})
+                          </option>
+                        ))}
+                      </FormSelect>
+                    )}
+                  />
                 </div>
               </div>
             </div>
@@ -466,7 +600,7 @@ export function WebFormStudio({ editId }: { editId?: string }) {
               <div className="flex items-center justify-between">
                 <div>
                   <h5 className="text-xs font-bold text-[#405189]">
-                    Attributes ({attributes.length})
+                    Attributes ({fields.length})
                   </h5>
                   <p className="text-[11px] text-muted-foreground">
                     Add custom attributes to the form. Name, Email and Mobile must be present and required.
@@ -476,19 +610,16 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                   type="button"
                   size="sm"
                   onClick={() =>
-                    setAttributes((prev) => [
-                      ...prev,
-                      {
-                        name: `field_${prev.length + 1}`,
-                        placeholder: "Enter value",
-                        type: "text",
-                        is_required: false,
-                        is_hidden: false,
-                        sort_order: prev.length,
-                        options: "",
-                        default_value: "",
-                      },
-                    ])
+                    append({
+                      name: `field_${fields.length + 1}`,
+                      placeholder: "Enter value",
+                      type: "text",
+                      is_required: false,
+                      is_hidden: false,
+                      sort_order: fields.length,
+                      options: "",
+                      default_value: "",
+                    })
                   }
                   className="bg-amber-500 text-xs font-semibold text-white hover:bg-amber-600"
                 >
@@ -497,9 +628,10 @@ export function WebFormStudio({ editId }: { editId?: string }) {
               </div>
 
               <div className="space-y-2">
-                {attributes.map((attr, idx) => {
+                {fields.map((fieldItem, idx) => {
+                  const attr = watched.attributes?.[idx] || fieldItem
                   const isCore = ["name", "email", "mobile"].includes(
-                    attr.name.toLowerCase()
+                    String(attr.name || "").toLowerCase()
                   )
                   const showOptions = ["select", "radio", "checkbox"].includes(
                     attr.type
@@ -514,7 +646,7 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                   ].includes(attr.type)
                   return (
                     <div
-                      key={idx}
+                      key={fieldItem.id}
                       className="rounded-md border border-border bg-muted/20 p-3 space-y-2"
                     >
                       <div className="flex items-center justify-between">
@@ -566,10 +698,9 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                           <Input
                             required
                             readOnly={isCore}
-                            value={attr.name}
-                            onChange={(e) =>
-                              updateAttr(idx, { name: e.target.value })
-                            }
+                            {...register(`attributes.${idx}.name` as const, {
+                              required: true,
+                            })}
                             className="h-8 text-xs"
                           />
                         </div>
@@ -578,47 +709,56 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                             Placeholder / Label
                           </Label>
                           <Input
-                            value={attr.placeholder}
-                            onChange={(e) =>
-                              updateAttr(idx, { placeholder: e.target.value })
-                            }
+                            {...register(
+                              `attributes.${idx}.placeholder` as const
+                            )}
                             className="h-8 text-xs"
                           />
                         </div>
                         <div>
                           <Label className="mb-1 block text-[11px]">Type</Label>
-                          <FormSelect
-                            value={attr.type}
-                            onChange={(e) =>
-                              updateAttr(idx, { type: e.target.value })
-                            }
-                            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
-                          >
-                            {ALLOWED_TYPES.map((t) => (
-                              <option key={t} value={t}>
-                                {t}
-                              </option>
-                            ))}
-                          </FormSelect>
+                          <Controller
+                            control={control}
+                            name={`attributes.${idx}.type` as const}
+                            render={({ field }) => (
+                              <FormSelect
+                                value={field.value}
+                                onValueChange={field.onChange}
+                                className="h-8 w-full text-xs"
+                              >
+                                {ALLOWED_TYPES.map((t) => (
+                                  <option key={t} value={t}>
+                                    {t}
+                                  </option>
+                                ))}
+                              </FormSelect>
+                            )}
+                          />
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-4 pt-1">
                         <label className="flex items-center gap-1.5">
                           <Checkbox
-                            checked={attr.is_required}
+                            checked={Boolean(attr.is_required)}
                             disabled={isCore}
                             onCheckedChange={(v) =>
-                              updateAttr(idx, { is_required: Boolean(v) })
+                              setValue(
+                                `attributes.${idx}.is_required` as const,
+                                Boolean(v)
+                              )
                             }
                           />
                           <span>Required</span>
                         </label>
                         <label className="flex items-center gap-1.5">
                           <Checkbox
-                            checked={attr.is_hidden}
+                            checked={Boolean(attr.is_hidden)}
                             onCheckedChange={(v) =>
-                              updateAttr(idx, { is_hidden: Boolean(v) })
+                              setValue(
+                                `attributes.${idx}.is_hidden` as const,
+                                Boolean(v)
+                              )
                             }
                           />
                           <span>Hidden</span>
@@ -627,12 +767,10 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                           <span className="text-muted-foreground">Order:</span>
                           <Input
                             type="number"
-                            value={attr.sort_order}
-                            onChange={(e) =>
-                              updateAttr(idx, {
-                                sort_order: Number(e.target.value || 0),
-                              })
-                            }
+                            {...register(
+                              `attributes.${idx}.sort_order` as const,
+                              { valueAsNumber: true }
+                            )}
                             className="h-7 w-16 text-xs"
                           />
                         </div>
@@ -644,10 +782,7 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                             Options (comma separated)
                           </Label>
                           <Input
-                            value={attr.options}
-                            onChange={(e) =>
-                              updateAttr(idx, { options: e.target.value })
-                            }
+                            {...register(`attributes.${idx}.options` as const)}
                             placeholder="Option 1, Option 2, Option 3"
                             className="h-8 text-xs"
                           />
@@ -660,10 +795,9 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                             Default ID / Value (e.g. 80 for India, 1 for Institute)
                           </Label>
                           <Input
-                            value={attr.default_value}
-                            onChange={(e) =>
-                              updateAttr(idx, { default_value: e.target.value })
-                            }
+                            {...register(
+                              `attributes.${idx}.default_value` as const
+                            )}
                             placeholder="e.g. 1"
                             className="h-8 text-xs"
                           />
@@ -687,26 +821,31 @@ export function WebFormStudio({ editId }: { editId?: string }) {
         {/* Live Preview */}
         <Card
           className="h-fit p-5 shadow-xs lg:sticky lg:top-20 lg:col-span-4"
-          style={{ backgroundColor: form.background_color }}
+          style={{ backgroundColor: watched.background_color }}
         >
           <div
             className="w-full rounded-lg border border-slate-200 p-4 shadow-md space-y-2.5"
-            style={{ backgroundColor: form.form_background_color }}
+            style={{ backgroundColor: watched.form_background_color }}
           >
-            <div className="text-[10px] uppercase tracking-wider text-slate-400">
-              Live Preview
+            <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
+              <span>Live Preview</span>
+              <span className="font-mono text-[10px] text-slate-500">
+                {watched.submit_success_action === "redirect"
+                  ? "↗ Redirect on Submit"
+                  : "✓ Message on Submit"}
+              </span>
             </div>
             <h3
               className="text-base font-bold"
-              style={{ color: form.form_title_color }}
+              style={{ color: watched.form_title_color }}
             >
-              {form.title || "Admission Enquiry Form"}
+              {watched.title || "Admission Enquiry Form"}
             </h3>
-            {form.description && (
-              <p className="text-slate-500">{form.description}</p>
+            {watched.description && (
+              <p className="text-slate-500">{watched.description}</p>
             )}
 
-            {attributes
+            {(watched.attributes || [])
               .filter((a) => !a.is_hidden)
               .map((a, idx) => (
                 <div key={idx}>
@@ -733,9 +872,9 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                     <div>
                       <label
                         className="mb-1 block text-[11px] font-medium capitalize"
-                        style={{ color: form.attribute_label_color }}
+                        style={{ color: watched.attribute_label_color }}
                       >
-                        {a.name.replace(/_/g, " ")}
+                        {(a.name || "field").replace(/_/g, " ")}
                         {a.is_required ? " *" : ""}
                       </label>
                       <div className="flex gap-1.5">
@@ -743,7 +882,7 @@ export function WebFormStudio({ editId }: { editId?: string }) {
                           disabled
                           placeholder={
                             a.placeholder ||
-                            `Select / Enter ${a.name.replace(/_/g, " ")}`
+                            `Select / Enter ${(a.name || "field").replace(/_/g, " ")}`
                           }
                           className="h-8 flex-1 rounded border border-slate-300 bg-white px-2.5 text-slate-800"
                         />
@@ -760,11 +899,19 @@ export function WebFormStudio({ editId }: { editId?: string }) {
 
             <button
               type="button"
-              style={{ backgroundColor: form.form_submit_button_color }}
+              style={{ backgroundColor: watched.form_submit_button_color }}
               className="mt-2 h-9 w-full rounded font-semibold text-white"
             >
-              {form.submit_button_label || "Submit"}
+              {watched.submit_button_label || "Submit"}
             </button>
+
+            {watched.submit_success_action === "redirect" &&
+              watched.redirect_url && (
+                <div className="rounded bg-slate-50 px-2.5 py-1.5 text-[10px] text-slate-600">
+                  Redirects to:{" "}
+                  <code className="text-[#405189]">{watched.redirect_url}</code>
+                </div>
+              )}
           </div>
         </Card>
       </div>

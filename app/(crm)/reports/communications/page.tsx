@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
 import { FormSelect } from "@/components/ui/form-select"
@@ -29,8 +31,7 @@ export default function CommunicationReportPage() {
   const [viewLog, setViewLog] = React.useState<any>(null)
 
   React.useEffect(() => {
-    fetch("/api/crm-resources?resource=reports")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=reports")
       .then((d) => setLogs(d.comms || d.commLogs || []))
   }, [])
 

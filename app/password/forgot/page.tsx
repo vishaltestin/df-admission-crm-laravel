@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
+import { requestPasswordResetAction } from "@/app/actions/auth"
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = React.useState("")
@@ -16,14 +17,9 @@ export default function ForgotPasswordPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
-    const res = await fetch("/api/auth/reset-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "request", email }),
-    })
-    const out = await res.json()
+    const out = await requestPasswordResetAction(email)
     setLoading(false)
-    if (res.ok) {
+    if (out.ok && out.resetUrl) {
       setResetUrl(out.resetUrl)
       toast.success("Password reset token generated!")
     } else {

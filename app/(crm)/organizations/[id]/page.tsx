@@ -1,5 +1,7 @@
 "use client"
 
+import { getUacAction, mutateUacAction } from "@/app/actions/uac"
+
 import * as React from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
@@ -50,8 +52,8 @@ export default function OrganizationDetailViewPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const r = await fetch(`/api/uac?entity=organization_detail&id=${params.id}`)
-      const d = await r.json()
+      const r = await getUacAction(`entity=organization_detail&id=${params.id}`)
+      const d = r
       setData(d)
     } finally {
       setLoading(false)
@@ -873,22 +875,16 @@ export default function OrganizationDetailViewPage() {
                               title: "Delete User?",
                               description: `Are you sure you want to permanently delete "${u.full_name}" (${u.email})?`,
                               onConfirm: async () => {
-                                const res = await fetch("/api/uac", {
-                                  method: "POST",
-                                  headers: {
-                                    "Content-Type": "application/json",
-                                  },
-                                  body: JSON.stringify({
+                                const res = await mutateUacAction({
                                     entity: "users",
                                     action: "delete",
                                     id: u.id,
-                                  }),
-                                })
+                                  })
                                 if (res.ok) {
                                   toast.success("User deleted")
                                   load()
                                 } else {
-                                  const d = await res.json().catch(() => ({}))
+                                  const d = res
                                   toast.error(d.error || "Cannot delete user")
                                 }
                               },

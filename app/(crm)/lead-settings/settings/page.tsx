@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -48,8 +50,7 @@ export default function LeadFieldVisibilitySettingsPage() {
   const [saving, setSaving] = React.useState(false)
 
   const load = React.useCallback(() => {
-    fetch("/api/crm-resources?resource=lead_settings")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=lead_settings")
       .then((d) => {
         const next: Record<string, boolean> = {}
         for (const r of DEFAULT_ROLES) {
@@ -93,15 +94,11 @@ export default function LeadFieldVisibilitySettingsPage() {
         enabled: Boolean(matrix[`${r.slug}:${f.key}`]),
       }))
     )
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateCrmResourceAction({
         resource: "lead_settings",
         action: "save_matrix",
         entries,
-      }),
-    })
+      })
     setSaving(false)
     if (res.ok) {
       toast.success("Lead privacy & export matrix saved!")

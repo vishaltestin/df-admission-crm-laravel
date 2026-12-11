@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
@@ -50,8 +52,7 @@ function RawLeadsQueueInner() {
 
   const load = React.useCallback(() => {
     const qs = uploadId ? `&upload_id=${encodeURIComponent(uploadId)}` : ""
-    fetch(`/api/crm-resources?resource=raw_data&sub=raw_leads${qs}`)
-      .then((r) => r.json())
+    getCrmResourceAction(`resource=raw_data&sub=raw_leads${qs}`)
       .then((d) => setRows(d.rawLeads || d.items || []))
       .finally(() => setLoading(false))
   }, [uploadId])
@@ -77,16 +78,12 @@ function RawLeadsQueueInner() {
       toast.warning("Select at least one raw lead first")
       return
     }
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateCrmResourceAction({
         resource: "raw_data",
         action: "bulk_send_ivr",
         ids: selectedIds,
-      }),
-    })
-    const out = await res.json()
+      })
+    const out = res
     if (res.ok) {
       toast.success(`Outbound IVR queued for ${out.count} selected leads!`)
       setSelectedIds([])
@@ -116,17 +113,13 @@ function RawLeadsQueueInner() {
         .map((s) => s.trim())
       return { name, mobile, course, city, campaign, source }
     })
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateCrmResourceAction({
         resource: "raw_data",
         action: "bulk_csv",
         file_name: file.name,
         rows: parsed,
-      }),
-    })
-    const out = await res.json()
+      })
+    const out = res
     if (res.ok) {
       toast.success(`Imported ${out.valid} raw leads into verification queue!`)
       load()
@@ -255,15 +248,11 @@ function RawLeadsQueueInner() {
               <Button
                 size="xs"
                 onClick={async () => {
-                  await fetch("/api/crm-resources", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
+                  await mutateCrmResourceAction({
                       resource: "raw_data",
                       action: "send_ivr",
                       id: r.id,
-                    }),
-                  })
+                    })
                   toast.success(`Outbound IVR triggered for ${r.mobile}`)
                   load()
                 }}
@@ -275,16 +264,12 @@ function RawLeadsQueueInner() {
                 <Button
                   size="xs"
                   onClick={async () => {
-                    const res = await fetch("/api/crm-resources", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
+                    const res = await mutateCrmResourceAction({
                         resource: "raw_data",
                         action: "convert_lead",
                         id: r.id,
-                      }),
-                    })
-                    const out = await res.json()
+                      })
+                    const out = res
                     if (res.ok) {
                       toast.success(`Converted to CRM Lead #${out.lead_id}!`)
                       load()
@@ -323,15 +308,11 @@ function RawLeadsQueueInner() {
                     title: "Delete Raw Lead?",
                     description: `Are you sure you want to permanently delete raw lead "${r.name || r.mobile}" (ID #${r.id})?`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "raw_data",
                           action: "delete_raw",
                           id: r.id,
-                        }),
-                      })
+                        })
                       toast.success("Raw lead deleted")
                       load()
                     },
@@ -385,15 +366,11 @@ function RawLeadsQueueInner() {
                       title: `Delete ${selectedIds.length} Selected Raw Lead(s)?`,
                       description: `Are you sure you want to delete ${selectedIds.length} selected raw lead(s)? This action cannot be undone.`,
                       onConfirm: async () => {
-                        await fetch("/api/crm-resources", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
+                        await mutateCrmResourceAction({
                             resource: "raw_data",
                             action: "bulk_delete_raw",
                             ids: selectedIds,
-                          }),
-                        })
+                          })
                         toast.success(
                           `Deleted ${selectedIds.length} raw lead(s)`
                         )
@@ -492,16 +469,12 @@ function RawLeadsQueueInner() {
           <form
             onSubmit={async (e) => {
               e.preventDefault()
-              const res = await fetch("/api/crm-resources", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+              const res = await mutateCrmResourceAction({
                   resource: "raw_data",
                   action: editing ? "update_raw" : "create_raw",
                   id: editing?.id,
                   ...form,
-                }),
-              })
+                })
               if (res.ok) {
                 toast.success(
                   editing ? "Raw lead updated!" : "Raw lead added!"

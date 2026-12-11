@@ -1,9 +1,12 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { toast } from "sonner"
+import { downloadExcelWorkbook } from "@/lib/excel"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
 import { useConfirmDelete } from "@/components/ui/confirm-delete-dialog"
 import { Card } from "@/components/ui/card"
@@ -23,8 +26,7 @@ export default function ApplicationSubmissionsPage() {
   const [selectedIds, setSelectedIds] = React.useState<string[]>([])
 
   const load = React.useCallback(() => {
-    fetch("/api/crm-resources?resource=formdesk&sub=application_forms")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=formdesk&sub=application_forms")
       .then((d) => {
         const allForms = d.appForms || []
         const foundForm = allForms.find(
@@ -59,8 +61,43 @@ export default function ApplicationSubmissionsPage() {
     )
   }
 
-  // Exact columns from df-laravel-crm resources/views/FrontEnd/application/submissions.blade.php:
-  // [Checkbox] | Lead | Mobile | Email | Fill % | Email Verified | OTP Verified | Payment | Status | Submitted At | Action
+  function handleExportExcel() {
+    if (rows.length === 0) {
+      toast.warning("No submissions to export")
+      return
+    }
+    const exportRows = rows.map((s) => ({
+      "Submission ID": s.id,
+      "Lead ID": s.lead_id || "-",
+      "Applicant Name": s.lead_name || "-",
+      Mobile: s.lead_mobile || "-",
+      Email: s.lead_email || "-",
+      Country: s.country_name || "-",
+      State: s.state_name || "-",
+      Institute: s.institute_name || "-",
+      Programme: s.programme_name || "-",
+      "Course / Preference": s.course_name || "-",
+      Qualification: s.qualification || "-",
+      "Percentage / CGPA": s.percentage || "-",
+      "Fill %": `${Number(s.application_score ?? s.fill_percentage ?? 0)}%`,
+      "Email Verified": Number(s.email_verified) === 1 ? "Yes" : "No",
+      "OTP Verified": Number(s.otp_verified) === 1 ? "Yes" : "No",
+      "Amount Paid (INR)": Number(s.payment_amount ?? 0),
+      "Payment Status": s.app_payment_status || s.payment_status || "unpaid",
+      "Payment Method": s.app_payment_method || "-",
+      Status: s.status || "submitted",
+      "Submitted At": s.created_at
+        ? new Date(s.created_at).toLocaleString("en-IN")
+        : "-",
+    }))
+    downloadExcelWorkbook(
+      `application-submissions-form-${params.id}.xlsx`,
+      "Submissions",
+      exportRows
+    )
+    toast.success(`Exported ${exportRows.length} submission(s) to Excel (.xlsx)`)
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const columns = React.useMemo<ColumnDef<any>[]>(
     () => [
@@ -88,18 +125,29 @@ export default function ApplicationSubmissionsPage() {
       {
         accessorFn: (s) => s.lead_name || "-",
         id: "lead_name",
-        header: "Lead",
-        cell: ({ row }) =>
-          row.original.lead_id ? (
-            <Link
-              href={`/leads/${row.original.lead_id}`}
-              className="font-semibold text-[#405189] hover:underline"
-            >
-              {row.original.lead_name || `Lead #${row.original.lead_id}`}
-            </Link>
-          ) : (
-            <span className="font-medium">{row.original.lead_name || "-"}</span>
-          ),
+        header: "Applicant / Student",
+        cell: ({ row }) => {
+          const s = row.original
+          return (
+            <div>
+              {s.lead_id ? (
+                <Link
+                  href={`/leads/${s.lead_id}`}
+                  className="font-semibold text-[#405189] hover:underline"
+                >
+                  {s.lead_name || `Lead #${s.lead_id}`}
+                </Link>
+              ) : (
+                <span className="font-semibold">{s.lead_name || "-"}</span>
+              )}
+              {(s.state_name || s.country_name) && (
+                <div className="text-[10px] text-muted-foreground">
+                  {[s.state_name, s.country_name].filter(Boolean).join(", ")}
+                </div>
+              )}
+            </div>
+          )
+        },
       },
       {
         accessorFn: (s) => s.lead_mobile || "-",
@@ -113,6 +161,33 @@ export default function ApplicationSubmissionsPage() {
         accessorFn: (s) => s.lead_email || "-",
         id: "lead_email",
         header: "Email",
+      },
+      {
+        id: "academic_preference",
+        header: "Programme / Qualification",
+        accessorFn: (s) =>
+          [s.institute_name, s.programme_name, s.course_name, s.qualification]
+            .filter(Boolean)
+            .join(" "),
+        cell: ({ row }) => {
+          const s = row.original
+          const progLine = [s.programme_name, s.course_name]
+            .filter(Boolean)
+            .join(" • ")
+          return (
+            <div className="max-w-[220px]">
+              <div className="truncate font-medium">
+                {progLine || s.institute_name || "-"}
+              </div>
+              {(s.qualification || s.percentage) && (
+                <div className="truncate text-[10px] text-muted-foreground">
+                  {s.qualification || "Qualification"}
+                  {s.percentage ? ` (${s.percentage})` : ""}
+                </div>
+              )}
+            </div>
+          )
+        },
       },
       {
         accessorFn: (s) =>
@@ -196,7 +271,9 @@ export default function ApplicationSubmissionsPage() {
                   ? "bg-emerald-100 text-emerald-700"
                   : st === "rejected"
                     ? "bg-rose-100 text-rose-700"
-                    : "bg-slate-100 text-slate-700"
+                    : st === "draft"
+                      ? "bg-amber-100 text-amber-700"
+                      : "bg-slate-100 text-slate-700"
               }`}
             >
               {st}
@@ -240,15 +317,11 @@ export default function ApplicationSubmissionsPage() {
                     title: "Delete Application Submission?",
                     description: `Are you sure you want to permanently delete submission #${s.id} for "${s.lead_name || "Applicant"}"?`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "application_submission",
                           action: "delete",
                           id: s.id,
-                        }),
-                      })
+                        })
                       toast.success("Submission deleted")
                       load()
                     },
@@ -269,48 +342,35 @@ export default function ApplicationSubmissionsPage() {
 
   return (
     <div>
-      <BreadcrumbBar parent="CRM" title="Applications Form" />
+      <BreadcrumbBar parent="Application Forms" title="Form Submissions" />
+
       <Card className="gap-0 py-0 text-xs shadow-xs">
         <DataTable
-          title={`Application Submissions (${rows.length})`}
+          title={
+            formMeta
+              ? `Submissions — ${formMeta.title} (${formMeta.unique_code})`
+              : `Application Form Submissions (#${params.id})`
+          }
           columns={columns}
           data={rows}
           loading={loading}
-          searchPlaceholder="Search for..."
-          emptyMessage="No submissions found."
+          searchPlaceholder="Search by student name, mobile, email, programme..."
           toolbarRight={
-            <div className="flex flex-wrap items-center gap-3">
-              {formMeta && (
-                <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs">
-                  <span>
-                    <strong>Form:</strong> {formMeta.title}
-                  </span>
-                  <span>
-                    <strong>Form ID:</strong>{" "}
-                    <code className="font-mono font-bold text-[#405189]">
-                      {formMeta.unique_code}
-                    </code>
-                  </span>
-                </div>
-              )}
+            <div className="flex flex-wrap items-center gap-2">
               {selectedIds.length > 0 && (
                 <Button
-                  size="xs"
+                  size="sm"
                   variant="destructive"
                   onClick={() =>
                     confirmDelete({
                       title: `Delete ${selectedIds.length} Submission(s)?`,
                       description: `Are you sure you want to permanently delete ${selectedIds.length} selected application submission(s)?`,
                       onConfirm: async () => {
-                        await fetch("/api/crm-resources", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
+                        await mutateCrmResourceAction({
                             resource: "application_submission",
                             action: "bulk_delete",
                             ids: selectedIds,
-                          }),
-                        })
+                          })
                         toast.success(
                           `Deleted ${selectedIds.length} submission(s)`
                         )
@@ -319,12 +379,31 @@ export default function ApplicationSubmissionsPage() {
                       },
                     })
                   }
+                  className="h-8 text-xs"
                 >
                   <i className="ri-delete-bin-2-line mr-1" /> Delete (
                   {selectedIds.length})
                 </Button>
               )}
-              <Button asChild size="xs" variant="outline">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleExportExcel}
+                className="h-8 border-emerald-300 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+              >
+                <i className="ri-file-excel-2-line mr-1" /> Export Excel (.xlsx)
+              </Button>
+              {formMeta?.unique_code && (
+                <Button asChild size="sm" variant="outline" className="h-8 text-xs">
+                  <Link
+                    href={`/application_form_show/${formMeta.unique_code}/0`}
+                    target="_blank"
+                  >
+                    Open Public Portal ↗
+                  </Link>
+                </Button>
+              )}
+              <Button asChild size="sm" variant="outline" className="h-8 text-xs">
                 <Link href="/application_forms">← Back to Forms</Link>
               </Button>
             </div>

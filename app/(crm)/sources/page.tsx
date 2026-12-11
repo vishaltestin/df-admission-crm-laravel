@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -72,8 +74,8 @@ export default function LeadSourcesPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/crm-resources?resource=sources")
-      const d = await res.json()
+      const res = await getCrmResourceAction("resource=sources")
+      const d = res
       setItems(d.items || [])
     } catch {
       toast.error("Failed to load lead sources")
@@ -223,15 +225,11 @@ export default function LeadSourcesPage() {
                     description: `Are you sure you want to permanently delete lead source "${s.name}" (${Number(s.lead_count || 0)} leads tracked)? This action cannot be undone.`,
                     confirmLabel: "Yes, Delete Source",
                     onConfirm: async () => {
-                      const res = await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      const res = await mutateCrmResourceAction({
                           resource: "sources",
                           action: "delete",
                           id: s.id,
-                        }),
-                      })
+                        })
                       if (res.ok) {
                         setSelected((prev) =>
                           prev.filter((id) => id !== String(s.id))
@@ -297,15 +295,11 @@ export default function LeadSourcesPage() {
                         description: `Are you sure you want to permanently delete ${selected.length} selected lead source(s)? This action cannot be undone.`,
                         confirmLabel: `Yes, Delete (${selected.length})`,
                         onConfirm: async () => {
-                          const res = await fetch("/api/crm-resources", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
+                          const res = await mutateCrmResourceAction({
                               resource: "sources",
                               action: "bulk_delete",
                               ids: selected,
-                            }),
-                          })
+                            })
                           if (res.ok) {
                             setSelected([])
                             toast.success("Selected sources deleted")
@@ -356,11 +350,7 @@ export default function LeadSourcesPage() {
               e.preventDefault()
               setSavingSource(true)
               try {
-                const res = await fetch("/api/crm-resources", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify(
-                    editing
+                const res = await mutateCrmResourceAction(editing
                       ? {
                           resource: "sources",
                           action: "update",
@@ -373,9 +363,7 @@ export default function LeadSourcesPage() {
                           name: sourceName,
                           status: true,
                           billing_setup_amount: 0,
-                        }
-                  ),
-                })
+                        })
                 if (res.ok) {
                   toast.success(
                     editing ? "Source updated!" : "Source created!"
@@ -444,10 +432,7 @@ export default function LeadSourcesPage() {
               if (!billingSource) return
               setSavingBilling(true)
               try {
-                const res = await fetch("/api/crm-resources", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
+                const res = await mutateCrmResourceAction({
                     resource: "sources",
                     action: "billing_update",
                     id: billingSource.id,
@@ -455,8 +440,7 @@ export default function LeadSourcesPage() {
                       billingForm.billing_setup_amount || 0
                     ),
                     status: billingForm.status === "1",
-                  }),
-                })
+                  })
                 if (res.ok) {
                   toast.success(
                     `Billing updated for "${billingSource.name}"!`

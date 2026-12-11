@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -41,8 +43,8 @@ export default function LeadSubStatusesPage() {
 
   const load = React.useCallback(async () => {
     const [r1, r2] = await Promise.all([
-      fetch("/api/crm-resources?resource=statuses").then((r) => r.json()),
-      fetch("/api/crm-resources?resource=sub_statuses").then((r) => r.json()),
+      getCrmResourceAction("resource=statuses"),
+      getCrmResourceAction("resource=sub_statuses"),
     ])
     setStatuses(r1.items || [])
     setItems(r2.items || [])
@@ -153,15 +155,11 @@ export default function LeadSubStatusesPage() {
                     title: "Delete Sub-Status?",
                     description: `Are you sure you want to delete sub-status "${s.name}"?`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "sub_statuses",
                           action: "delete",
                           id: s.id,
-                        }),
-                      })
+                        })
                       toast.success("Sub-status deleted")
                       load()
                     },
@@ -274,16 +272,12 @@ export default function LeadSubStatusesPage() {
           <form
             onSubmit={async (e) => {
               e.preventDefault()
-              const res = await fetch("/api/crm-resources", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+              const res = await mutateCrmResourceAction({
                   resource: "sub_statuses",
                   action: editing ? "update" : "create",
                   id: editing?.id,
                   ...form,
-                }),
-              })
+                })
               if (res.ok) {
                 toast.success(
                   editing ? "Sub-status updated!" : "Sub-status created!"

@@ -11,6 +11,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { FormSelect } from "@/components/ui/form-select"
+import { getMasterDataAction } from "@/app/actions/master-data"
+import { createLeadAction } from "@/app/actions/leads"
 
 export default function CreateLeadPage() {
   const router = useRouter()
@@ -40,26 +42,21 @@ export default function CreateLeadPage() {
   })
 
   React.useEffect(() => {
-    fetch("/api/master-data")
-      .then((r) => r.json())
-      .then(setMaster)
+    getMasterDataAction().then(setMaster)
   }, [])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setSaving(true)
-    const res = await fetch("/api/leads", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    })
-    const data = await res.json()
+    const data = await createLeadAction(form)
     setSaving(false)
-    if (res.ok) {
+    if (data.ok && "lead" in data && data.lead) {
       toast.success("Lead created successfully!")
-      router.push(`/leads/${data.id}`)
+      router.push(`/leads/${data.lead.id}`)
     } else {
-      toast.error(data.error || "Failed to create lead")
+      toast.error(
+        ("error" in data && data.error) || "Failed to create lead"
+      )
     }
   }
 

@@ -1,5 +1,7 @@
 "use client"
 
+import { getUacAction, mutateUacAction } from "@/app/actions/uac"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -51,9 +53,9 @@ export default function RolesPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/uac?entity=roles")
+      const res = await getUacAction("entity=roles")
       if (res.ok) {
-        const d = await res.json()
+        const d = res
         setRoles(d.items || [])
       }
     } finally {
@@ -157,15 +159,11 @@ export default function RolesPage() {
                       title: "Delete Role?",
                       description: `Are you sure you want to permanently delete role "${r.name}"?`,
                       onConfirm: async () => {
-                        await fetch("/api/uac", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
+                        await mutateUacAction({
                             entity: "roles",
                             action: "delete",
                             id: r.id,
-                          }),
-                        })
+                          })
                         toast.success("Role deleted")
                         load()
                       },
@@ -221,10 +219,7 @@ export default function RolesPage() {
           <form
             onSubmit={async (e) => {
               e.preventDefault()
-              const res = await fetch("/api/uac", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+              const res = await mutateUacAction({
                   entity: "roles",
                   action: form.id ? "update" : "create",
                   id: form.id || undefined,
@@ -235,8 +230,7 @@ export default function RolesPage() {
                       ? "all"
                       : "custom",
                   permissions: form.permissions,
-                }),
-              })
+                })
               if (res.ok) {
                 toast.success("Role & permissions saved!")
                 setModalOpen(false)

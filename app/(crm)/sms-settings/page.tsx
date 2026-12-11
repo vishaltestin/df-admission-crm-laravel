@@ -1,5 +1,7 @@
 "use client"
 
+import { getSettingsIntegrationsAction, mutateSettingsIntegrationsAction } from "@/app/actions/settings"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -22,8 +24,7 @@ export default function SmsSettingsPage() {
   const [testPhone, setTestPhone] = React.useState("9876543210")
 
   React.useEffect(() => {
-    fetch("/api/settings-integrations?type=sms")
-      .then((r) => r.json())
+    getSettingsIntegrationsAction("type=sms")
       .then((d) => {
         if (d.settings) {
           const s = d.settings
@@ -81,16 +82,12 @@ export default function SmsSettingsPage() {
             <Button
               type="button"
               onClick={async () => {
-                const res = await fetch("/api/settings-integrations", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
+                const res = await mutateSettingsIntegrationsAction({
                     type: "sms",
                     action: "test_sms",
                     phone: testPhone,
-                  }),
-                })
-                const out = await res.json()
+                  })
+                const out = res
                 if (res.ok) toast.success(out.message || "Test SMS sent!")
               }}
               className="w-full bg-[#405189] font-semibold text-white hover:bg-[#364574]"
@@ -105,11 +102,7 @@ export default function SmsSettingsPage() {
           <form
             onSubmit={async (e) => {
               e.preventDefault()
-              const res = await fetch("/api/settings-integrations", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ type: "sms", ...form }),
-              })
+              const res = await mutateSettingsIntegrationsAction({ type: "sms", ...form })
               if (res.ok) toast.success("SMS gateway settings saved!")
             }}
             className="space-y-4"

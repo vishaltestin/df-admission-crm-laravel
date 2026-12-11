@@ -139,22 +139,62 @@
   * {
     @apply border-border outline-ring/50;
   }
-  html,
-  body {
+  html {
+    @apply font-sans;
     max-width: 100%;
     overflow-x: clip;
+    overflow-y: scroll;
   }
   body {
     @apply bg-background text-foreground;
+    max-width: 100%;
+    overflow-x: clip;
+    overflow-y: visible;
     font-size: 0.875rem;
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
-  html {
-    @apply font-sans;
-  }
+}
+
+/*
+ * Global zero-layout-shift lock override:
+ * `html` permanently owns the single viewport vertical scrollbar (`overflow-y: scroll`),
+ * while `body` NEVER becomes a nested scroll container (`overflow-y: visible !important`)
+ * and NEVER receives margin/padding scrollbar compensation from `react-remove-scroll-bar`
+ * when any Select, DropdownMenu, Sheet (right/mobile sidebar), or Dialog opens.
+ */
+html body,
+html body[data-scroll-locked],
+html body[data-scroll-locked][data-scroll-locked],
+html body[data-scroll-locked][style] {
+  overflow-x: clip !important;
+  overflow-y: visible !important;
+  position: static !important;
+  margin-right: 0px !important;
+  margin-left: 0px !important;
+  padding-right: 0px !important;
+  padding-left: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+html .with-scroll-bars-hidden,
+html body .with-scroll-bars-hidden {
+  overflow-x: clip !important;
+  overflow-y: visible !important;
+  padding-right: 0px !important;
+  margin-right: 0px !important;
+}
+
+html .right-scroll-bar-position,
+html body .right-scroll-bar-position {
+  right: 0px !important;
+}
+
+html .width-before-scroll-bar,
+html body .width-before-scroll-bar {
+  margin-right: 0px !important;
 }
 
 .no-scrollbar {
@@ -199,22 +239,53 @@
 }
 
 .pipeline-step {
-  min-width: 155px;
+  min-width: 165px;
+  flex: 1 1 0%;
   padding: 10px 12px;
   border-radius: 10px;
   background: #f7f8fa;
   display: flex;
   gap: 10px;
   align-items: center;
-  transition: all 0.15s ease;
-  border: 1px solid transparent;
+  text-align: left;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+  border: 1px solid #e9ebec;
+}
+.pipeline-step:hover {
+  border-color: #405189;
+  transform: translateY(-1px);
 }
 .dark .pipeline-step {
   background: #2a2f34;
+  border-color: #32383e;
+}
+.pipeline-step .step-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 16px;
+  background: rgba(64, 81, 137, 0.1);
+  color: #405189;
+}
+.dark .pipeline-step .step-icon {
+  background: rgba(255, 255, 255, 0.08);
+  color: #abb9e8;
 }
 .pipeline-step.completed {
   background: #e9faf0;
   border-color: #c8f0dc;
+  color: #0ab39c;
+}
+.pipeline-step.completed .step-icon {
+  background: rgba(10, 179, 156, 0.18);
   color: #0ab39c;
 }
 .dark .pipeline-step.completed {
@@ -223,8 +294,13 @@
 }
 .pipeline-step.current {
   background: linear-gradient(90deg, #1abc9c, #16a085);
+  border-color: #16a085;
   color: #ffffff;
   box-shadow: 0 6px 18px rgba(22, 160, 133, 0.2);
+}
+.pipeline-step.current .step-icon {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
 }
 
 .auth-bg-cover {

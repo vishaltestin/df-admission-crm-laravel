@@ -21,6 +21,10 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  getSettingsIntegrationsAction,
+  mutateSettingsIntegrationsAction,
+} from "@/app/actions/settings"
 
 export interface IntegrationFieldSpec {
   key: string
@@ -58,8 +62,7 @@ export function LeadIntegrationPanel({
   React.useEffect(() => {
     setOrigin(window.location.origin)
     setLoading(true)
-    fetch(`/api/settings-integrations?section=${provider}`)
-      .then((r) => r.json())
+    getSettingsIntegrationsAction({ section: provider })
       .then((d) => {
         setIsEnabled(Boolean(d.is_enabled))
         const loadedCreds = (d.credentials || {}) as Record<string, string>
@@ -226,14 +229,10 @@ export function LeadIntegrationPanel({
         // Keep legacy `webhook_key` synchronized with `google_key`
         mergedCreds.webhook_key = mergedCreds.google_key
       }
-      const res = await fetch("/api/settings-integrations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          section: provider,
-          is_enabled: isEnabled,
-          credentials: mergedCreds,
-        }),
+      const res = await mutateSettingsIntegrationsAction({
+        section: provider,
+        is_enabled: isEnabled,
+        credentials: mergedCreds,
       })
       if (res.ok) {
         toast.success(`${title} saved successfully!`)

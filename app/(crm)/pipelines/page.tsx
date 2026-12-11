@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -89,8 +91,8 @@ export default function PipelinesPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/crm-resources?resource=pipelines")
-      const d = await res.json()
+      const res = await getCrmResourceAction("resource=pipelines")
+      const d = res
       setPipelines(d.items || [])
     } catch {
       toast.error("Failed to load pipelines")
@@ -336,15 +338,11 @@ export default function PipelinesPage() {
                     description: `Are you sure you want to permanently delete pipeline "${p.name}" and all ${(p.stages || []).length} of its stages? This action cannot be undone.`,
                     confirmLabel: "Yes, Delete Pipeline",
                     onConfirm: async () => {
-                      const res = await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      const res = await mutateCrmResourceAction({
                           resource: "pipelines",
                           action: "delete",
                           id: p.id,
-                        }),
-                      })
+                        })
                       if (res.ok) {
                         setSelected((prev) =>
                           prev.filter((id) => id !== String(p.id))
@@ -405,15 +403,11 @@ export default function PipelinesPage() {
                         description: `Are you sure you want to permanently delete ${selected.length} selected pipeline(s) and their stage configurations?`,
                         confirmLabel: `Delete (${selected.length})`,
                         onConfirm: async () => {
-                          const res = await fetch("/api/crm-resources", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
+                          const res = await mutateCrmResourceAction({
                               resource: "pipelines",
                               action: "bulk_delete",
                               ids: selected,
-                            }),
-                          })
+                            })
                           if (res.ok) {
                             setSelected([])
                             toast.success("Selected pipelines deleted")
@@ -471,28 +465,22 @@ export default function PipelinesPage() {
               e.preventDefault()
               setSavingAdd(true)
               try {
-                const res = await fetch("/api/crm-resources", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
+                const res = await mutateCrmResourceAction({
                     resource: "pipelines",
                     action: "create",
                     name: addForm.name,
                     rotten_days: Number(addForm.rotten_days || 15),
                     final_stage: addForm.final_stage || "Closed",
                     is_default: addForm.is_default,
-                  }),
-                })
-                const out = await res.json()
+                  })
+                const out = res
                 if (!res.ok) {
                   toast.error(out.error || "Could not create pipeline")
                   return
                 }
                 toast.success("Pipeline created! Opening Pipeline Builder...")
                 setShowAddModal(false)
-                const refreshed = await fetch(
-                  "/api/crm-resources?resource=pipelines"
-                ).then((r) => r.json())
+                const refreshed = await getCrmResourceAction("resource=pipelines")
                 const list: PipelineRecord[] = refreshed.items || []
                 setPipelines(list)
                 const created = list.find(
@@ -612,10 +600,7 @@ export default function PipelinesPage() {
 
               setSavingBuilder(true)
               try {
-                const res = await fetch("/api/crm-resources", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
+                const res = await mutateCrmResourceAction({
                     resource: "pipelines",
                     action: "builder_save",
                     id: activePipeline.id,
@@ -624,9 +609,8 @@ export default function PipelinesPage() {
                     is_default: builderMeta.is_default,
                     middle_stages: cleanMiddle,
                     final_stage: finalStageName.trim() || "Closed",
-                  }),
-                })
-                const out = await res.json()
+                  })
+                const out = res
                 if (!res.ok) {
                   toast.error(out.error || "Failed to update pipeline")
                   return

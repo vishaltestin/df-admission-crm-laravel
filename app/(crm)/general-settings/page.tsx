@@ -1,5 +1,7 @@
 "use client"
 
+import { getSettingsIntegrationsAction, mutateSettingsIntegrationsAction } from "@/app/actions/settings"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -33,8 +35,7 @@ export default function GeneralSettingsPage() {
   })
 
   React.useEffect(() => {
-    fetch("/api/settings-integrations")
-      .then((r) => r.json())
+    getSettingsIntegrationsAction()
       .then((d) => {
         if (d.general) {
           setForm({
@@ -51,11 +52,7 @@ export default function GeneralSettingsPage() {
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    const res = await fetch("/api/settings-integrations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ section: "general", ...form }),
-    })
+    const res = await mutateSettingsIntegrationsAction({ section: "general", ...form })
     if (res.ok) toast.success("General settings saved!")
   }
 

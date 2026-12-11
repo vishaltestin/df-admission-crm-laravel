@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { getProfileAction, updateProfileAction } from "@/app/actions/profile"
 
 export default function ProfilePage() {
   const [form, setForm] = React.useState({
@@ -21,18 +22,14 @@ export default function ProfilePage() {
   })
 
   React.useEffect(() => {
-    fetch("/api/profile")
-      .then((r) => r.json())
-      .then((d) => setForm((prev) => ({ ...prev, ...d })))
+    getProfileAction().then((d) => {
+      if (d.ok) setForm((prev) => ({ ...prev, ...d }))
+    })
   }, [])
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
-    const res = await fetch("/api/profile", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    })
+    const res = await updateProfileAction(form)
     if (res.ok) {
       toast.success("Profile updated successfully!")
       setForm((prev) => ({ ...prev, new_password: "" }))

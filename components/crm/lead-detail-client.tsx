@@ -2,8 +2,14 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { useForm, Controller } from "react-hook-form"
 import { toast } from "sonner"
 import { formatDateShort, formatDateTime } from "@/lib/serialize"
+import { computeLeadScoreSummary } from "@/lib/lead-scoring"
+import {
+  getLeadDetailAction,
+  mutateLeadDetailAction,
+} from "@/app/actions/lead-detail"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -69,6 +75,90 @@ interface LeadDetailProps {
   userName?: string
 }
 
+const DF_STAGE_ICONS = [
+  "ri-user-line",
+  "ri-phone-line",
+  "ri-chat-1-line",
+  "ri-bill-line",
+  "ri-contacts-book-line",
+  "ri-checkbox-circle-line",
+]
+
+const DOC_TYPE_OPTIONS = [
+  { value: "aadhaar", label: "Aadhaar Card" },
+  { value: "pan", label: "PAN Card" },
+  { value: "photo", label: "Passport Photograph" },
+  { value: "marksheet", label: "Marksheet / Certificate" },
+  { value: "signature", label: "Applicant Signature" },
+  { value: "other", label: "Other Supporting Document" },
+]
+
+function getDocTypeLabel(val?: string | null): string {
+  if (!val) return "Supporting Document"
+  const found = DOC_TYPE_OPTIONS.find(
+    (o) => o.value.toLowerCase() === String(val).toLowerCase()
+  )
+  return found ? found.label : String(val)
+}
+
+function formatFileSize(bytes?: number | string | null): string {
+  const n = Number(bytes || 0)
+  if (!n || Number.isNaN(n)) return "-"
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`
+  return `${Math.max(1, Math.round(n / 1024))} KB`
+}
+
+function resolveGeoId(val: unknown, list: Array<{ id: number | string; name?: string }> = []): string {
+  if (val === null || val === undefined || String(val).trim() === "") return ""
+  const raw = String(val).trim()
+  const byId = list.find((item) => String(item.id) === raw)
+  if (byId) return String(byId.id)
+  const byName = list.find(
+    (item) => String(item.name || "").trim().toLowerCase() === raw.toLowerCase()
+  )
+  if (byName) return String(byName.id)
+  return raw
+}
+
+interface EditLeadFormValues {
+  name: string
+  mobile: string
+  alternate_mobile: string
+  email: string
+  country: string
+  state: string
+  city: string
+  institute_id: string
+  programme_id: string
+  faculty_id: string
+  pipeline_id: string
+  stage_id: string
+  lead_status_id: string
+  lead_sub_status_id: string
+  lead_source_id: string
+  type_id: string
+  lead_campaign_id: string
+  lead_marketing_event: string
+  application_form_id: string
+  lead_assign_to: string
+  next_followup_at: string
+  description: string
+}
+
+interface DocUploadFormValues {
+  doc_type: string
+  doc_name: string
+}
+
+interface StageChangeFormValues {
+  stage_id: string
+  lead_status_id: string
+  lead_sub_status_id: string
+  type_id: string
+  followup_date: string
+  stage_note: string
+}
+
 export function LeadDetailClient({
   leadId,
   master,
@@ -91,6 +181,8 @@ export function LeadDetailClient({
     | "calendar"
   >("details")
   const [editingDetails, setEditingDetails] = React.useState(false)
+  const [editLeadModalOpen, setEditLeadModalOpen] = React.useState(false)
+  const [scoreExplainOpen, setScoreExplainOpen] = React.useState(false)
 
   // Modals & Sheets
   const [noteOpen, setNoteOpen] = React.useState(false)
@@ -99,13 +191,17 @@ export function LeadDetailClient({
   const [viewCommItem, setViewCommItem] = React.useState<any>(null)
 
   const [stageOpen, setStageOpen] = React.useState(false)
-  const [stageForm, setStageForm] = React.useState({
-    lead_status_id: "",
-    lead_sub_status_id: "",
-    stage_id: "",
-    followup_date: "",
-    stage_note: "",
+  const stageHookForm = useForm<StageChangeFormValues>({
+    defaultValues: {
+      stage_id: "",
+      lead_status_id: "",
+      lead_sub_status_id: "",
+      type_id: "",
+      followup_date: "",
+      stage_note: "",
+    },
   })
+  const watchedStageStatusId = stageHookForm.watch("lead_status_id")
 
   // Inline Left-Card Edit Drawers (matching df-laravel-crm editPipelineCanvas & editSourceCanvas)
   const [editPipelineOpen, setEditPipelineOpen] = React.useState(false)
@@ -157,35 +253,147 @@ export function LeadDetailClient({
   // Calendar Pro state
   const [calMonthOffset, setCalMonthOffset] = React.useState(0)
 
-  // DocVerify upload modal
+  // DocVerify upload & preview modal (React Hook Form + File Upload)
   const [docModalOpen, setDocModalOpen] = React.useState(false)
-  const [docTitle, setDocTitle] = React.useState("")
-  const [docType, setDocType] = React.useState("Academic Marksheet")
+  const [docFile, setDocFile] = React.useState<{
+    name: string
+    size: number
+    base64: string
+  } | null>(null)
+  const [docUploading, setDocUploading] = React.useState(false)
+  const [previewDoc, setPreviewDoc] = React.useState<any>(null)
+  const docForm = useForm<DocUploadFormValues>({
+    defaultValues: {
+      doc_type: "aadhaar",
+      doc_name: "",
+    },
+  })
 
   // Ticket create & reply state
   const [ticketModalOpen, setTicketModalOpen] = React.useState(false)
   const [ticketSubject, setTicketSubject] = React.useState("")
   const [ticketDesc, setTicketDesc] = React.useState("")
+  const [ticketCategory, setTicketCategory] = React.useState("admissions")
+  const [ticketPriority, setTicketPriority] = React.useState("medium")
   const [replyTicketId, setReplyTicketId] = React.useState<number | null>(null)
   const [replyText, setReplyText] = React.useState("")
 
-  // Full Editable Lead Profile form
-  const [editForm, setEditForm] = React.useState({
-    name: "",
-    mobile: "",
-    alternate_mobile: "",
-    email: "",
-    country: "",
-    state: "",
-    city: "",
-    institute_id: "",
-    programme_id: "",
-    faculty_id: "",
-    lead_source_id: "",
-    type_id: "",
-    lead_campaign_id: "",
-    application_form_id: "",
+  // Full Editable Lead Profile form powered by React Hook Form
+  const editLeadHookForm = useForm<EditLeadFormValues>({
+    defaultValues: {
+      name: "",
+      mobile: "",
+      alternate_mobile: "",
+      email: "",
+      country: "",
+      state: "",
+      city: "",
+      institute_id: "",
+      programme_id: "",
+      faculty_id: "",
+      pipeline_id: "",
+      stage_id: "",
+      lead_status_id: "",
+      lead_sub_status_id: "",
+      lead_source_id: "",
+      type_id: "",
+      lead_campaign_id: "",
+      lead_marketing_event: "",
+      application_form_id: "",
+      lead_assign_to: "",
+      next_followup_at: "",
+      description: "",
+    },
   })
+  const editForm = editLeadHookForm.watch()
+
+  const populateEditFormFromPayload = React.useCallback(
+    (d: any) => {
+      if (!d?.lead) return
+      const l = d.lead
+      const normalizedCountry = resolveGeoId(l.country || "80", master.countries || [])
+      const normalizedState = resolveGeoId(l.state, master.states || [])
+      const normalizedCity = resolveGeoId(l.city, master.cities || [])
+      let parsedExtra: Record<string, unknown> = {}
+      if (l.extra_fields_json) {
+        try {
+          parsedExtra =
+            typeof l.extra_fields_json === "string"
+              ? JSON.parse(l.extra_fields_json)
+              : l.extra_fields_json
+        } catch {
+          parsedExtra = {}
+        }
+      }
+
+      const resolvedAppFormId = l.application_form_id
+        ? String(l.application_form_id)
+        : d.application?.application_form
+          ? String(d.application.application_form)
+          : d.applicationForm?.id
+            ? String(d.applicationForm.id)
+            : ""
+
+      editLeadHookForm.reset({
+        name: l.name || "",
+        mobile: l.mobile || "",
+        alternate_mobile: l.alternate_mobile || "",
+        email: l.email || "",
+        country: normalizedCountry,
+        state: normalizedState,
+        city: normalizedCity,
+        institute_id: l.institute_id ? String(l.institute_id) : "",
+        programme_id: l.programme_id ? String(l.programme_id) : "",
+        faculty_id: l.faculty_id ? String(l.faculty_id) : "",
+        pipeline_id: l.pipeline_id ? String(l.pipeline_id) : "",
+        stage_id: l.stage_id ? String(l.stage_id) : "",
+        lead_status_id: l.lead_status_id ? String(l.lead_status_id) : "",
+        lead_sub_status_id: l.lead_sub_status_id
+          ? String(l.lead_sub_status_id)
+          : "",
+        lead_source_id: l.lead_source_id ? String(l.lead_source_id) : "",
+        type_id: l.type_id ? String(l.type_id) : "",
+        lead_campaign_id: l.lead_campaign_id ? String(l.lead_campaign_id) : "",
+        lead_marketing_event: l.lead_marketing_event
+          ? String(l.lead_marketing_event)
+          : "",
+        application_form_id: resolvedAppFormId,
+        lead_assign_to:
+          l.lead_assign_to && Number(l.lead_assign_to) > 0
+            ? String(l.lead_assign_to)
+            : "",
+        next_followup_at: l.next_followup_at
+          ? new Date(l.next_followup_at).toISOString()
+          : "",
+        description: parsedExtra.description
+          ? String(parsedExtra.description)
+          : "",
+      })
+
+      stageHookForm.reset({
+        stage_id: l.stage_id ? String(l.stage_id) : "",
+        lead_status_id: l.lead_status_id ? String(l.lead_status_id) : "",
+        lead_sub_status_id: l.lead_sub_status_id
+          ? String(l.lead_sub_status_id)
+          : "",
+        type_id: l.type_id ? String(l.type_id) : "",
+        followup_date: l.next_followup_at
+          ? new Date(l.next_followup_at).toISOString()
+          : "",
+        stage_note: "",
+      })
+
+      setSelectedPipelineId(l.pipeline_id ? String(l.pipeline_id) : "")
+      setSelectedSourceId(l.lead_source_id ? String(l.lead_source_id) : "")
+      setSelectedAppFormId(resolvedAppFormId)
+      setReassignUserId(
+        l.lead_assign_to && Number(l.lead_assign_to) > 0
+          ? String(l.lead_assign_to)
+          : ""
+      )
+    },
+    [editLeadHookForm, stageHookForm, master.countries, master.states, master.cities]
+  )
 
   const fetchDetail = React.useCallback(
     async (silent = false) => {
@@ -195,69 +403,17 @@ export function LeadDetailClient({
         setIsRefreshing(true)
       }
       try {
-        const res = await fetch(`/api/leads/${leadId}`)
-        if (res.ok) {
-          const d = await res.json()
+        const d = await getLeadDetailAction(leadId)
+        if (d && d.ok) {
           setData(d)
-          if (d.lead) {
-            setEditForm({
-              name: d.lead.name || "",
-              mobile: d.lead.mobile || "",
-              alternate_mobile: d.lead.alternate_mobile || "",
-              email: d.lead.email || "",
-              country: d.lead.country ? String(d.lead.country) : "",
-              state: d.lead.state ? String(d.lead.state) : "",
-              city: d.lead.city ? String(d.lead.city) : "",
-              institute_id: d.lead.institute_id
-                ? String(d.lead.institute_id)
-                : "",
-              programme_id: d.lead.programme_id
-                ? String(d.lead.programme_id)
-                : "",
-              faculty_id: d.lead.faculty_id ? String(d.lead.faculty_id) : "",
-              lead_source_id: d.lead.lead_source_id
-                ? String(d.lead.lead_source_id)
-                : "",
-              type_id: d.lead.type_id ? String(d.lead.type_id) : "",
-              lead_campaign_id: d.lead.lead_campaign_id
-                ? String(d.lead.lead_campaign_id)
-                : "",
-              application_form_id: d.lead.application_form_id
-                ? String(d.lead.application_form_id)
-                : "",
-            })
-            setStageForm((prev) => ({
-              ...prev,
-              lead_status_id: d.lead.lead_status_id
-                ? String(d.lead.lead_status_id)
-                : "",
-              lead_sub_status_id: d.lead.lead_sub_status_id
-                ? String(d.lead.lead_sub_status_id)
-                : "",
-              stage_id: d.lead.stage_id ? String(d.lead.stage_id) : "",
-            }))
-            setSelectedPipelineId(
-              d.lead.pipeline_id ? String(d.lead.pipeline_id) : ""
-            )
-            setSelectedSourceId(
-              d.lead.lead_source_id ? String(d.lead.lead_source_id) : ""
-            )
-            setSelectedAppFormId(
-              d.lead.application_form_id
-                ? String(d.lead.application_form_id)
-                : ""
-            )
-            setReassignUserId(
-              d.lead.lead_assign_to ? String(d.lead.lead_assign_to) : ""
-            )
-          }
+          populateEditFormFromPayload(d)
         }
       } finally {
         setInitialLoading(false)
         setIsRefreshing(false)
       }
     },
-    [leadId]
+    [leadId, populateEditFormFromPayload]
   )
 
   React.useEffect(() => {
@@ -268,19 +424,14 @@ export function LeadDetailClient({
     payload: Record<string, unknown>,
     successMsg?: string
   ) {
-    const res = await fetch(`/api/leads/${leadId}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    })
-    const result = await res.json()
-    if (res.ok) {
+    const result = await mutateLeadDetailAction(leadId, payload)
+    if (result && result.ok) {
       if (successMsg) toast.success(successMsg)
       // Silent background refresh — NEVER blanks or unmounts the screen
       await fetchDetail(true)
       return result
     } else {
-      toast.error(result.error || "Action failed")
+      toast.error(result?.error || "Action failed")
       return null
     }
   }
@@ -388,7 +539,6 @@ export function LeadDetailClient({
   const documents: any[] = data.documents || []
   const appResponses: any[] = data.appResponses || []
   const leadApplication = data.application
-  const verification = data.verification
   const tickets: any[] = data.tickets || []
   const ticketMessages: any[] = data.ticketMessages || []
   const callLogs: any[] = data.callLogs || []
@@ -506,12 +656,13 @@ export function LeadDetailClient({
     ].includes(String(a.action || ""))
   )
 
-  // Cascading lists for Edit Lead Details
+  // Cascading lists for Edit Lead Details (normalized to IDs so every prefilled field matches!)
   const statesByCountry = editForm.country
     ? master.states.filter(
         (s) =>
-          String(s.country_id) === editForm.country ||
-          String(s.name).toLowerCase() === editForm.country.toLowerCase()
+          String(s.country_id) === String(editForm.country) ||
+          String(s.name || "").toLowerCase() ===
+            String(editForm.country).toLowerCase()
       )
     : []
   const filteredEditStates =
@@ -520,15 +671,509 @@ export function LeadDetailClient({
   const stateMatchForCity = editForm.state
     ? master.states.find(
         (s) =>
-          String(s.id) === editForm.state ||
-          String(s.name).toLowerCase() === editForm.state.toLowerCase()
+          String(s.id) === String(editForm.state) ||
+          String(s.name || "").toLowerCase() ===
+            String(editForm.state).toLowerCase()
       )
     : null
-  const filteredEditCities = stateMatchForCity
+  const baseEditCities = stateMatchForCity
     ? master.cities.filter(
         (c) => Number(c.state_id) === Number(stateMatchForCity.id)
       )
-    : master.cities.slice(0, 200)
+    : master.cities.slice(0, 250)
+  const selectedCityObj = editForm.city
+    ? master.cities.find(
+        (c) =>
+          String(c.id) === String(editForm.city) ||
+          String(c.name || "").toLowerCase() ===
+            String(editForm.city).toLowerCase()
+      )
+    : null
+  const filteredEditCities =
+    selectedCityObj &&
+    !baseEditCities.some((c) => String(c.id) === String(selectedCityObj.id))
+      ? [selectedCityObj, ...baseEditCities]
+      : baseEditCities
+
+  const currentStageIndex = stages.findIndex(
+    (s) => Number(s.id) === Number(lead.stage_id)
+  )
+  const currentSortOrder =
+    currentStageObj?.sort_order !== undefined &&
+    currentStageObj?.sort_order !== null
+      ? Number(currentStageObj.sort_order)
+      : currentStageIndex
+
+  const scoreSummary =
+    data.scoreSummary ||
+    computeLeadScoreSummary({
+      lead,
+      stageIndex: Math.max(0, currentStageIndex),
+      totalStages: Math.max(1, stages.length),
+      notesCount: notes.length,
+      callsCount: callLogs.length,
+      eventsCount: events.length,
+      commsCount: commLogs.length,
+      docsApprovedCount: documents.filter((d) => d.status === "approved")
+        .length,
+      appFillPct: fillPct,
+      isFeePaid: isPaid,
+    })
+
+  const openEditLeadModal = () => {
+    populateEditFormFromPayload(data)
+    setEditLeadModalOpen(true)
+  }
+
+  const handleSaveLeadProfile = editLeadHookForm.handleSubmit(async (vals) => {
+    const ok = await postAction(
+      { action: "update_details", ...vals },
+      "Lead profile updated successfully!"
+    )
+    if (ok) {
+      setEditingDetails(false)
+      setEditLeadModalOpen(false)
+    }
+  })
+
+  const renderEditLeadFields = () => (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div>
+        <Label className="mb-1 block text-xs">Full Name *</Label>
+        <Input
+          required
+          {...editLeadHookForm.register("name", { required: true })}
+          placeholder="Student full name"
+          className="h-9 text-xs"
+        />
+      </div>
+      <div>
+        <Label className="mb-1 block text-xs">Mobile Number *</Label>
+        <Input
+          required
+          {...editLeadHookForm.register("mobile", { required: true })}
+          placeholder="10-digit mobile"
+          className="h-9 text-xs"
+        />
+      </div>
+      <div>
+        <Label className="mb-1 block text-xs">Alternate Mobile</Label>
+        <Input
+          {...editLeadHookForm.register("alternate_mobile")}
+          placeholder="Optional alternate phone"
+          className="h-9 text-xs"
+        />
+      </div>
+      <div>
+        <Label className="mb-1 block text-xs">Email Address</Label>
+        <Input
+          type="email"
+          {...editLeadHookForm.register("email")}
+          placeholder="student@example.com"
+          className="h-9 text-xs"
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Country</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="country"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={(v) => {
+                field.onChange(v)
+                editLeadHookForm.setValue("state", "")
+                editLeadHookForm.setValue("city", "")
+              }}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Country</option>
+              {(master.countries || []).map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">State</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="state"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={(v) => {
+                field.onChange(v)
+                editLeadHookForm.setValue("city", "")
+              }}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select State</option>
+              {filteredEditStates.map((s) => (
+                <option key={s.id} value={String(s.id)}>
+                  {s.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">City</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="city"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select City</option>
+              {filteredEditCities.map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.name}
+                </option>
+              ))}
+              {field.value &&
+                !filteredEditCities.some(
+                  (c) => String(c.id) === String(field.value)
+                ) && <option value={field.value}>{field.value}</option>}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Institute</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="institute_id"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Institute</option>
+              {master.institutes.map((i) => (
+                <option key={i.id} value={String(i.id)}>
+                  {i.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Programme</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="programme_id"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Programme</option>
+              {master.programs.map((p) => (
+                <option key={p.id} value={String(p.id)}>
+                  {p.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Course / Specialization</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="faculty_id"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Course</option>
+              {master.courses.map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Pipeline</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="pipeline_id"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Pipeline</option>
+              {master.pipelines.map((p) => (
+                <option key={p.id} value={String(p.id)}>
+                  {p.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Pipeline Stage</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="stage_id"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Stage</option>
+              {stages.map((st) => (
+                <option key={st.id} value={String(st.id)}>
+                  {st.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Lead Status</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="lead_status_id"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={(v) => {
+                field.onChange(v)
+                editLeadHookForm.setValue("lead_sub_status_id", "")
+              }}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Status</option>
+              {master.statuses.map((s) => (
+                <option key={s.id} value={String(s.id)}>
+                  {s.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Lead Sub-Status</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="lead_sub_status_id"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Sub-Status</option>
+              {master.subStatuses
+                .filter(
+                  (ss) =>
+                    !editForm.lead_status_id ||
+                    String(ss.lead_status_id) === String(editForm.lead_status_id)
+                )
+                .map((ss) => (
+                  <option key={ss.id} value={String(ss.id)}>
+                    {ss.name}
+                  </option>
+                ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Lead Source</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="lead_source_id"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Source</option>
+              {master.sources.map((s) => (
+                <option key={s.id} value={String(s.id)}>
+                  {s.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Lead Type / Medium</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="type_id"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Lead Type</option>
+              {(master.leadTypes || []).map((t) => (
+                <option key={t.id} value={String(t.id)}>
+                  {t.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Campaign</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="lead_campaign_id"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Campaign</option>
+              {(master.campaigns || []).map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Marketing Event</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="lead_marketing_event"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Event</option>
+              {(master.events || []).map((ev) => (
+                <option key={ev.id} value={String(ev.id)}>
+                  {ev.name}
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">
+          Application Form Interested In
+        </Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="application_form_id"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Select Application Form</option>
+              {master.applicationForms.map((f) => (
+                <option key={f.id} value={String(f.id)}>
+                  {f.title} (₹{f.fees || 0})
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div>
+        <Label className="mb-1 block text-xs">Assigned Counsellor</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="lead_assign_to"
+          render={({ field }) => (
+            <FormSelect
+              value={field.value}
+              onValueChange={field.onChange}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+            >
+              <option value="">Unassigned</option>
+              {master.users.map((u) => (
+                <option key={u.id} value={String(u.id)}>
+                  {u.first_name} {u.last_name} ({u.email})
+                </option>
+              ))}
+            </FormSelect>
+          )}
+        />
+      </div>
+
+      <div className="sm:col-span-2">
+        <Label className="mb-1 block text-xs">Next Follow-up Date &amp; Time</Label>
+        <Controller
+          control={editLeadHookForm.control}
+          name="next_followup_at"
+          render={({ field }) => (
+            <DateTimePicker
+              value={field.value}
+              onChange={field.onChange}
+              placeholder="Schedule next follow-up date & time"
+            />
+          )}
+        />
+      </div>
+
+      <div className="sm:col-span-2">
+        <Label className="mb-1 block text-xs">Counsellor Summary / Remarks</Label>
+        <Textarea
+          rows={2}
+          {...editLeadHookForm.register("description")}
+          placeholder="Optional profile notes or student background..."
+          className="text-xs"
+        />
+      </div>
+    </div>
+  )
 
   // Calendar Pro Month Computation
   const calDate = new Date()
@@ -548,9 +1193,9 @@ export function LeadDetailClient({
         isRefreshing ? "opacity-95" : "opacity-100"
       }`}
     >
-      {/* ==================== TOP PIPELINE STAGE PROGRESSION STEPPER ==================== */}
-      <Card className="gap-0 p-3 shadow-xs">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+      {/* ==================== TOP PIPELINE STAGE PROGRESSION STEPPER (1:1 df-laravel-crm leads_show.blade.php) ==================== */}
+      <Card className="gap-0 p-3.5 shadow-xs">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-base font-bold">{lead.name}</span>
             <Badge className="border-0 bg-[#405189]/10 text-[#405189]">
@@ -563,23 +1208,46 @@ export function LeadDetailClient({
               </span>
             )}
           </div>
-          <Link
-            href="/leads"
-            className="inline-flex items-center gap-1 text-xs font-medium text-[#405189] hover:underline"
-          >
-            <i className="ri-arrow-left-line" /> Back to All Leads
-          </Link>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={openEditLeadModal}
+              className="border-[#405189]/30 text-[#405189] hover:bg-[#405189]/5"
+            >
+              <i className="ri-edit-line mr-1" /> Edit Lead
+            </Button>
+            <Link
+              href="/leads"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#405189] hover:underline"
+            >
+              <i className="ri-arrow-left-line" /> Back to All Leads
+            </Link>
+          </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="pipeline-bar">
           {stages.map((st, idx) => {
+            const stOrder =
+              st.sort_order !== undefined && st.sort_order !== null
+                ? Number(st.sort_order)
+                : idx
             const isCurrent = Number(lead.stage_id) === Number(st.id)
+            const isCompleted =
+              !isCurrent &&
+              currentStageIndex >= 0 &&
+              stOrder < Number(currentSortOrder)
+            const stateClass = isCurrent
+              ? "current"
+              : isCompleted
+                ? "completed"
+                : "upcoming"
+            const iconClass = DF_STAGE_ICONS[idx] || "ri-shape-line"
             return (
-              <Button
+              <button
                 key={st.id}
                 type="button"
-                size="sm"
-                variant={isCurrent ? "default" : "outline"}
                 onClick={() =>
                   postAction(
                     {
@@ -590,14 +1258,45 @@ export function LeadDetailClient({
                     `Moved to stage: ${st.name}`
                   )
                 }
-                className={`min-w-[110px] flex-1 text-xs font-semibold ${
-                  isCurrent
-                    ? "bg-[#0ab39c] text-white hover:bg-[#099885]"
-                    : "bg-muted/50 text-muted-foreground hover:border-[#405189] hover:text-[#405189]"
-                }`}
+                className={`pipeline-step ${stateClass}`}
               >
-                {idx + 1}. {st.name}
-              </Button>
+                <div className="step-icon">
+                  <i
+                    className={
+                      isCompleted ? "ri-checkbox-circle-fill" : iconClass
+                    }
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div
+                    className={`truncate text-xs font-bold ${
+                      isCurrent
+                        ? "text-white"
+                        : isCompleted
+                          ? "text-[#0ab39c]"
+                          : "text-foreground"
+                    }`}
+                  >
+                    {st.name}
+                  </div>
+                  <div
+                    className={`truncate text-[10px] ${
+                      isCurrent
+                        ? "text-white/85"
+                        : isCompleted
+                          ? "text-[#0ab39c]/80"
+                          : "text-muted-foreground"
+                    }`}
+                  >
+                    {st.stage_description ||
+                      (isCurrent
+                        ? "Current Stage"
+                        : isCompleted
+                          ? "Completed"
+                          : `Step ${idx + 1}`)}
+                  </div>
+                </div>
+              </button>
             )
           })}
         </div>
@@ -698,29 +1397,58 @@ export function LeadDetailClient({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 border-t border-border pt-3 text-center text-xs">
-              <div className="rounded bg-muted/50 p-2">
-                <div className="text-sm font-bold text-[#405189]">
-                  {lead.lead_score ?? 45}
-                </div>
-                <div className="text-[10px] text-muted-foreground">
-                  Lead Score
-                </div>
+            <div className="space-y-1.5 border-t border-border pt-3">
+              <div className="grid grid-cols-2 gap-2.5 text-center text-xs">
+                <button
+                  type="button"
+                  onClick={() => setScoreExplainOpen(true)}
+                  className="rounded-lg border border-border/60 bg-muted/40 p-2.5 transition-colors hover:border-[#405189]/40 hover:bg-muted/70"
+                  title="Click to see how Lead Score is calculated"
+                >
+                  <div className="flex items-center justify-center gap-1.5">
+                    <span className="text-base font-bold text-[#405189]">
+                      {scoreSummary.totalScore}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground">/100</span>
+                    <Badge
+                      className={`border-0 px-1.5 py-0 text-[9px] ${
+                        scoreSummary.grade === "Hot"
+                          ? "bg-emerald-500/15 text-emerald-700"
+                          : scoreSummary.grade === "Warm"
+                            ? "bg-amber-500/15 text-amber-700"
+                            : "bg-slate-500/15 text-slate-600"
+                      }`}
+                    >
+                      {scoreSummary.grade}
+                    </Badge>
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-medium text-muted-foreground">
+                    Lead Score <i className="ri-information-line text-[#405189]" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setScoreExplainOpen(true)}
+                  className="rounded-lg border border-border/60 bg-muted/40 p-2.5 transition-colors hover:border-[#0ab39c]/40 hover:bg-muted/70"
+                  title="Click to see how Lead Weight is calculated"
+                >
+                  <div className="text-base font-bold text-[#0ab39c]">
+                    {scoreSummary.weightCount}x
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-medium text-muted-foreground">
+                    Weight ({scoreSummary.weightCount > 1 ? "Re-inquired" : "Initial"}){" "}
+                    <i className="ri-information-line text-[#0ab39c]" />
+                  </div>
+                </button>
               </div>
-              <div className="rounded bg-muted/50 p-2">
-                <div className="text-sm font-bold text-[#0ab39c]">
-                  {lead.lead_weight_count ?? 1}
-                </div>
-                <div className="text-[10px] text-muted-foreground">Weight</div>
-              </div>
-              <div className="rounded bg-muted/50 p-2">
-                <div className="text-sm font-bold text-[#f7b84b]">
-                  {lead.mobile_verified || verification?.mobile_verified
-                    ? "Verified"
-                    : "Pending"}
-                </div>
-                <div className="text-[10px] text-muted-foreground">OTP</div>
-              </div>
+              <button
+                type="button"
+                onClick={() => setScoreExplainOpen(true)}
+                className="flex w-full items-center justify-center gap-1 text-[10px] font-medium text-muted-foreground hover:text-[#405189]"
+              >
+                <i className="ri-Calculator-line ri-question-line" /> How Score &amp; Weight are calculated
+              </button>
             </div>
 
             <Button
@@ -743,10 +1471,7 @@ export function LeadDetailClient({
               <h4 className="font-semibold">Lead Details</h4>
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab("details")
-                  setEditingDetails(true)
-                }}
+                onClick={openEditLeadModal}
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-[#405189] hover:underline"
               >
                 <i className="ri-edit-line" /> Edit
@@ -1200,24 +1925,38 @@ export function LeadDetailClient({
                         Full student inquiry profile, academic preferences, attribution &amp; WebForm fields.
                       </p>
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={editingDetails ? "outline" : "default"}
-                      onClick={() => setEditingDetails((v) => !v)}
-                      className={
-                        editingDetails
-                          ? "text-xs"
-                          : "bg-[#405189] text-xs font-semibold text-white hover:bg-[#364574]"
-                      }
-                    >
-                      <i
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={openEditLeadModal}
+                        className="text-xs text-[#405189]"
+                      >
+                        <i className="ri-window-line mr-1" /> Edit in Modal
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={editingDetails ? "outline" : "default"}
+                        onClick={() => {
+                          if (!editingDetails) populateEditFormFromPayload(data)
+                          setEditingDetails((v) => !v)
+                        }}
                         className={
-                          editingDetails ? "ri-eye-line" : "ri-edit-box-line"
+                          editingDetails
+                            ? "text-xs"
+                            : "bg-[#405189] text-xs font-semibold text-white hover:bg-[#364574]"
                         }
-                      />{" "}
-                      {editingDetails ? "View Profile" : "Edit Lead Details"}
-                    </Button>
+                      >
+                        <i
+                          className={
+                            editingDetails ? "ri-eye-line" : "ri-edit-box-line"
+                          }
+                        />{" "}
+                        {editingDetails ? "View Profile" : "Edit Lead Details"}
+                      </Button>
+                    </div>
                   </div>
 
                   {!editingDetails ? (
@@ -1306,300 +2045,8 @@ export function LeadDetailClient({
                       )}
                     </div>
                   ) : (
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault()
-                        const ok = await postAction(
-                          { action: "update_details", ...editForm },
-                          "Lead profile updated successfully!"
-                        )
-                        if (ok) setEditingDetails(false)
-                      }}
-                      className="space-y-4"
-                    >
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                          <Label className="mb-1 block text-xs">
-                            Full Name *
-                          </Label>
-                          <Input
-                            required
-                            value={editForm.name}
-                            onChange={(e) =>
-                              setEditForm({ ...editForm, name: e.target.value })
-                            }
-                            className="h-9 text-xs"
-                          />
-                        </div>
-                        <div>
-                          <Label className="mb-1 block text-xs">
-                            Mobile Number *
-                          </Label>
-                          <Input
-                            required
-                            value={editForm.mobile}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                mobile: e.target.value,
-                              })
-                            }
-                            className="h-9 text-xs"
-                          />
-                        </div>
-                        <div>
-                          <Label className="mb-1 block text-xs">
-                            Alternate Mobile
-                          </Label>
-                          <Input
-                            value={editForm.alternate_mobile}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                alternate_mobile: e.target.value,
-                              })
-                            }
-                            className="h-9 text-xs"
-                          />
-                        </div>
-                        <div>
-                          <Label className="mb-1 block text-xs">
-                            Email Address
-                          </Label>
-                          <Input
-                            type="email"
-                            value={editForm.email}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                email: e.target.value,
-                              })
-                            }
-                            className="h-9 text-xs"
-                          />
-                        </div>
-
-                        <div>
-                          <Label className="mb-1 block text-xs">Country</Label>
-                          <FormSelect
-                            value={editForm.country}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                country: e.target.value,
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                          >
-                            <option value="">Select Country</option>
-                            {(master.countries || []).map((c) => (
-                              <option key={c.id} value={c.name}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </FormSelect>
-                        </div>
-
-                        <div>
-                          <Label className="mb-1 block text-xs">State</Label>
-                          <FormSelect
-                            value={editForm.state}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                state: e.target.value,
-                                city: "",
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                          >
-                            <option value="">Select State</option>
-                            {filteredEditStates.map((s) => (
-                              <option key={s.id} value={s.name}>
-                                {s.name}
-                              </option>
-                            ))}
-                          </FormSelect>
-                        </div>
-
-                        <div>
-                          <Label className="mb-1 block text-xs">City</Label>
-                          <FormSelect
-                            value={editForm.city}
-                            onChange={(e) =>
-                              setEditForm({ ...editForm, city: e.target.value })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                          >
-                            <option value="">Select City</option>
-                            {filteredEditCities.map((c) => (
-                              <option key={c.id} value={c.name}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </FormSelect>
-                        </div>
-
-                        <div>
-                          <Label className="mb-1 block text-xs">
-                            Institute
-                          </Label>
-                          <FormSelect
-                            value={editForm.institute_id}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                institute_id: e.target.value,
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                          >
-                            <option value="">Select Institute</option>
-                            {master.institutes.map((i) => (
-                              <option key={i.id} value={i.id}>
-                                {i.name}
-                              </option>
-                            ))}
-                          </FormSelect>
-                        </div>
-
-                        <div>
-                          <Label className="mb-1 block text-xs">
-                            Programme
-                          </Label>
-                          <FormSelect
-                            value={editForm.programme_id}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                programme_id: e.target.value,
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                          >
-                            <option value="">Select Programme</option>
-                            {master.programs.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </FormSelect>
-                        </div>
-
-                        <div>
-                          <Label className="mb-1 block text-xs">
-                            Course / Specialization
-                          </Label>
-                          <FormSelect
-                            value={editForm.faculty_id}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                faculty_id: e.target.value,
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                          >
-                            <option value="">Select Course</option>
-                            {master.courses.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </FormSelect>
-                        </div>
-
-                        <div>
-                          <Label className="mb-1 block text-xs">
-                            Lead Source
-                          </Label>
-                          <FormSelect
-                            value={editForm.lead_source_id}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                lead_source_id: e.target.value,
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                          >
-                            <option value="">Select Source</option>
-                            {master.sources.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {s.name}
-                              </option>
-                            ))}
-                          </FormSelect>
-                        </div>
-
-                        <div>
-                          <Label className="mb-1 block text-xs">
-                            Lead Medium / Type
-                          </Label>
-                          <FormSelect
-                            value={editForm.type_id}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                type_id: e.target.value,
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                          >
-                            <option value="">Select Lead Type</option>
-                            {(master.leadTypes || []).map((t) => (
-                              <option key={t.id} value={t.id}>
-                                {t.name}
-                              </option>
-                            ))}
-                          </FormSelect>
-                        </div>
-
-                        <div>
-                          <Label className="mb-1 block text-xs">Campaign</Label>
-                          <FormSelect
-                            value={editForm.lead_campaign_id}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                lead_campaign_id: e.target.value,
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                          >
-                            <option value="">Select Campaign</option>
-                            {(master.campaigns || []).map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </FormSelect>
-                        </div>
-
-                        <div>
-                          <Label className="mb-1 block text-xs">
-                            Application Form Interested In
-                          </Label>
-                          <FormSelect
-                            value={editForm.application_form_id}
-                            onChange={(e) =>
-                              setEditForm({
-                                ...editForm,
-                                application_form_id: e.target.value,
-                              })
-                            }
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                          >
-                            <option value="">Select Application Form</option>
-                            {master.applicationForms.map((f) => (
-                              <option key={f.id} value={f.id}>
-                                {f.title} (₹{f.fees || 0})
-                              </option>
-                            ))}
-                          </FormSelect>
-                        </div>
-                      </div>
-
+                    <form onSubmit={handleSaveLeadProfile} className="space-y-4">
+                      {renderEditLeadFields()}
                       <div className="flex justify-end gap-2 border-t border-border pt-3">
                         <Button
                           type="button"
@@ -1857,90 +2304,176 @@ export function LeadDetailClient({
                 </div>
               )}
 
-              {/* ==================== TAB 6: DOCVERIFY ==================== */}
+              {/* ==================== TAB 6: DOCVERIFY (1:1 df-laravel-crm #tab-doc + Verification) ==================== */}
               {activeTab === "docs" && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-muted-foreground">
-                      Upload and verify student KYC &amp; academic documents.
-                    </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h5 className="text-sm font-semibold">
+                        Student Documents &amp; Verification (DocVerify)
+                      </h5>
+                      <p className="text-[11px] text-muted-foreground">
+                        Upload Aadhaar, PAN, Passport Photograph, Academic Marksheets, or supporting documents (PDF, JPG, PNG up to 5 MB).
+                      </p>
+                    </div>
                     <Button
                       type="button"
-                      size="xs"
-                      onClick={() => setDocModalOpen(true)}
-                      className="bg-[#405189] text-white hover:bg-[#364574]"
+                      size="sm"
+                      onClick={() => {
+                        docForm.reset({ doc_type: "aadhaar", doc_name: "" })
+                        setDocFile(null)
+                        setDocModalOpen(true)
+                      }}
+                      className="bg-[#405189] text-xs font-semibold text-white hover:bg-[#364574]"
                     >
-                      + Upload Document
+                      <i className="ri-upload-cloud-2-line mr-1" /> + Upload Document
                     </Button>
                   </div>
+
                   {documents.length === 0 ? (
-                    <p className="py-6 text-center text-muted-foreground">
-                      No documents uploaded yet.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {documents.map((d) => (
-                        <div
-                          key={d.id}
-                          className="flex items-center justify-between rounded border border-border p-2.5"
-                        >
-                          <div>
-                            <div className="font-semibold">{d.title}</div>
-                            <div className="text-[11px] text-muted-foreground">
-                              {d.doc_type || "Academic"} · Uploaded{" "}
-                              {formatDateShort(d.created_at)}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <Badge
-                              className={`border-0 ${
-                                d.status === "approved"
-                                  ? "bg-[#0ab39c]/15 text-[#0ab39c]"
-                                  : d.status === "rejected"
-                                    ? "bg-[#f06548]/15 text-[#f06548]"
-                                    : "bg-[#f7b84b]/20 text-amber-700"
-                              }`}
-                            >
-                              {String(d.status || "pending").toUpperCase()}
-                            </Badge>
-                            <Button
-                              type="button"
-                              size="xs"
-                              onClick={() =>
-                                postAction(
-                                  {
-                                    action: "verify_doc",
-                                    doc_id: d.id,
-                                    status: 1,
-                                  },
-                                  "Document approved!"
-                                )
-                              }
-                              className="bg-[#0ab39c] text-white hover:bg-[#099885]"
-                            >
-                              Approve
-                            </Button>
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="destructive"
-                              onClick={() =>
-                                postAction(
-                                  {
-                                    action: "verify_doc",
-                                    doc_id: d.id,
-                                    status: 2,
-                                  },
-                                  "Document rejected"
-                                )
-                              }
-                            >
-                              Reject
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
+                    <div className="rounded-lg border border-dashed border-border py-10 text-center">
+                      <i className="ri-folder-shield-2-line text-2xl text-muted-foreground" />
+                      <p className="mt-1.5 font-medium">No documents uploaded yet</p>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        Click &ldquo;+ Upload Document&rdquo; to attach Aadhaar, PAN, Marksheet, or Passport Photo.
+                      </p>
                     </div>
+                  ) : (
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-muted/50">
+                          <TableHead>Document Name</TableHead>
+                          <TableHead>Document Type</TableHead>
+                          <TableHead>Format / Size</TableHead>
+                          <TableHead>Verification</TableHead>
+                          <TableHead>Uploaded On</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {documents.map((d) => (
+                          <TableRow key={d.id}>
+                            <TableCell className="font-semibold">
+                              <div className="flex items-center gap-2">
+                                <i
+                                  className={
+                                    String(d.file_ext || "").toLowerCase() === "pdf"
+                                      ? "ri-file-pdf-2-line text-base text-rose-500"
+                                      : "ri-image-2-line text-base text-[#299cdb]"
+                                  }
+                                />
+                                <span>{d.doc_name || d.title || "Document"}</span>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant="secondary"
+                                className="text-[10px] font-medium"
+                              >
+                                {getDocTypeLabel(d.doc_type)}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              <span className="uppercase">
+                                {d.file_ext || "pdf"}
+                              </span>{" "}
+                              · {formatFileSize(d.file_size)}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                className={`border-0 text-[10px] ${
+                                  d.status === "approved"
+                                    ? "bg-[#0ab39c]/15 text-[#0ab39c]"
+                                    : d.status === "rejected"
+                                      ? "bg-[#f06548]/15 text-[#f06548]"
+                                      : "bg-[#f7b84b]/20 text-amber-700"
+                                }`}
+                              >
+                                {String(d.status || "pending").toUpperCase()}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              {formatDateShort(d.created_at)}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => setPreviewDoc(d)}
+                                  className="text-[11px] text-[#405189]"
+                                >
+                                  <i className="ri-eye-line mr-0.5" /> View
+                                </Button>
+                                {d.status !== "approved" && (
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    onClick={() =>
+                                      postAction(
+                                        {
+                                          action: "verify_doc",
+                                          doc_id: d.id,
+                                          status: "approved",
+                                        },
+                                        "Document approved!"
+                                      )
+                                    }
+                                    className="bg-[#0ab39c] text-[11px] text-white hover:bg-[#099885]"
+                                  >
+                                    Approve
+                                  </Button>
+                                )}
+                                {d.status !== "rejected" && (
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="outline"
+                                    onClick={() =>
+                                      postAction(
+                                        {
+                                          action: "verify_doc",
+                                          doc_id: d.id,
+                                          status: "rejected",
+                                        },
+                                        "Document marked rejected"
+                                      )
+                                    }
+                                    className="border-amber-300 text-[11px] text-amber-700 hover:bg-amber-50"
+                                  >
+                                    Reject
+                                  </Button>
+                                )}
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="destructive"
+                                  title="Delete Document"
+                                  onClick={() =>
+                                    confirmDelete({
+                                      title: "Delete Uploaded Document?",
+                                      description: `Are you sure you want to permanently delete "${d.doc_name || d.title || "Document"}" (${getDocTypeLabel(d.doc_type)}) from DocVerify?`,
+                                      onConfirm: async () => {
+                                        await postAction(
+                                          {
+                                            action: "delete_document",
+                                            doc_id: d.id,
+                                          },
+                                          "Document deleted from DocVerify"
+                                        )
+                                      },
+                                    })
+                                  }
+                                >
+                                  <i className="ri-delete-bin-line" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
                   )}
                 </div>
               )}
@@ -2455,127 +2988,161 @@ export function LeadDetailClient({
         </DialogContent>
       </Dialog>
 
-      {/* ==================== SHEET 1: CHANGE STAGE / STATUS ==================== */}
+      {/* ==================== SHEET 1: CHANGE STAGE / STATUS (React Hook Form) ==================== */}
       <Sheet open={stageOpen} onOpenChange={setStageOpen}>
         <SheetContent side="right" className="flex w-full sm:max-w-md flex-col p-0">
-          <SheetHeader className="border-b border-border px-4 py-3.5">
-            <SheetTitle className="text-sm font-semibold">
-              Change Lead Stage &amp; Status
-            </SheetTitle>
-            <SheetDescription className="text-xs">
-              Update pipeline stage, status, sub-status, and next follow-up.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex-1 space-y-3 overflow-y-auto p-4 text-xs">
-            <div>
-              <Label className="mb-1 block text-xs">Pipeline Stage</Label>
-              <FormSelect
-                value={stageForm.stage_id}
-                onChange={(e) =>
-                  setStageForm({ ...stageForm, stage_id: e.target.value })
-                }
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+          <form
+            onSubmit={stageHookForm.handleSubmit(async (vals) => {
+              const ok = await postAction(
+                { action: "change_stage", ...vals },
+                "Stage & status updated!"
+              )
+              if (ok) setStageOpen(false)
+            })}
+            className="flex h-full flex-col"
+          >
+            <SheetHeader className="border-b border-border px-4 py-3.5">
+              <SheetTitle className="text-sm font-semibold">
+                Change Lead Stage &amp; Status
+              </SheetTitle>
+              <SheetDescription className="text-xs">
+                Update pipeline stage, status, sub-status, lead type, and next follow-up.
+              </SheetDescription>
+            </SheetHeader>
+            <div className="flex-1 space-y-3 overflow-y-auto p-4 text-xs">
+              <div>
+                <Label className="mb-1 block text-xs">Pipeline Stage</Label>
+                <Controller
+                  control={stageHookForm.control}
+                  name="stage_id"
+                  render={({ field }) => (
+                    <FormSelect
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                    >
+                      <option value="">Keep current stage</option>
+                      {stages.map((s) => (
+                        <option key={s.id} value={String(s.id)}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </FormSelect>
+                  )}
+                />
+              </div>
+              <div>
+                <Label className="mb-1 block text-xs">Lead Status *</Label>
+                <Controller
+                  control={stageHookForm.control}
+                  name="lead_status_id"
+                  render={({ field }) => (
+                    <FormSelect
+                      value={field.value}
+                      onValueChange={(v) => {
+                        field.onChange(v)
+                        stageHookForm.setValue("lead_sub_status_id", "")
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                    >
+                      <option value="">Select Status</option>
+                      {master.statuses.map((s) => (
+                        <option key={s.id} value={String(s.id)}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </FormSelect>
+                  )}
+                />
+              </div>
+              <div>
+                <Label className="mb-1 block text-xs">Sub Status</Label>
+                <Controller
+                  control={stageHookForm.control}
+                  name="lead_sub_status_id"
+                  render={({ field }) => (
+                    <FormSelect
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                    >
+                      <option value="">Select Sub Status</option>
+                      {master.subStatuses
+                        .filter(
+                          (ss) =>
+                            !watchedStageStatusId ||
+                            String(ss.lead_status_id) === String(watchedStageStatusId)
+                        )
+                        .map((ss) => (
+                          <option key={ss.id} value={String(ss.id)}>
+                            {ss.name}
+                          </option>
+                        ))}
+                    </FormSelect>
+                  )}
+                />
+              </div>
+              <div>
+                <Label className="mb-1 block text-xs">Lead Type / Medium</Label>
+                <Controller
+                  control={stageHookForm.control}
+                  name="type_id"
+                  render={({ field }) => (
+                    <FormSelect
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                    >
+                      <option value="">Select Lead Type</option>
+                      {(master.leadTypes || []).map((t) => (
+                        <option key={t.id} value={String(t.id)}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </FormSelect>
+                  )}
+                />
+              </div>
+              <div>
+                <Label className="mb-1 block text-xs">Next Follow-up</Label>
+                <Controller
+                  control={stageHookForm.control}
+                  name="followup_date"
+                  render={({ field }) => (
+                    <DateTimePicker
+                      value={field.value}
+                      onChange={field.onChange}
+                      placeholder="Pick next follow-up date & time"
+                    />
+                  )}
+                />
+              </div>
+              <div>
+                <Label className="mb-1 block text-xs">Note / Remark</Label>
+                <Textarea
+                  rows={3}
+                  {...stageHookForm.register("stage_note")}
+                  placeholder="Enter stage transition remarks..."
+                  className="text-xs"
+                />
+              </div>
+            </div>
+            <SheetFooter className="flex-row justify-end gap-2 border-t border-border p-3.5">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setStageOpen(false)}
               >
-                <option value="">Keep current stage</option>
-                {stages.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </FormSelect>
-            </div>
-            <div>
-              <Label className="mb-1 block text-xs">Lead Status *</Label>
-              <FormSelect
-                value={stageForm.lead_status_id}
-                onChange={(e) =>
-                  setStageForm({
-                    ...stageForm,
-                    lead_status_id: e.target.value,
-                    lead_sub_status_id: "",
-                  })
-                }
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                className="bg-[#0ab39c] text-white hover:bg-[#099885]"
               >
-                <option value="">Select Status</option>
-                {master.statuses.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </FormSelect>
-            </div>
-            <div>
-              <Label className="mb-1 block text-xs">Sub Status</Label>
-              <FormSelect
-                value={stageForm.lead_sub_status_id}
-                onChange={(e) =>
-                  setStageForm({
-                    ...stageForm,
-                    lead_sub_status_id: e.target.value,
-                  })
-                }
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-              >
-                <option value="">Select Sub Status</option>
-                {master.subStatuses
-                  .filter(
-                    (ss) =>
-                      !stageForm.lead_status_id ||
-                      String(ss.lead_status_id) === stageForm.lead_status_id
-                  )
-                  .map((ss) => (
-                    <option key={ss.id} value={ss.id}>
-                      {ss.name}
-                    </option>
-                  ))}
-              </FormSelect>
-            </div>
-            <div>
-              <Label className="mb-1 block text-xs">Next Follow-up</Label>
-              <DateTimePicker
-                value={stageForm.followup_date}
-                onChange={(v) =>
-                  setStageForm({ ...stageForm, followup_date: v })
-                }
-                placeholder="Pick next follow-up date & time"
-              />
-            </div>
-            <div>
-              <Label className="mb-1 block text-xs">Note / Remark</Label>
-              <Textarea
-                rows={3}
-                value={stageForm.stage_note}
-                onChange={(e) =>
-                  setStageForm({ ...stageForm, stage_note: e.target.value })
-                }
-                placeholder="Enter stage transition remarks..."
-                className="text-xs"
-              />
-            </div>
-          </div>
-          <SheetFooter className="flex-row justify-end gap-2 border-t border-border p-3.5">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setStageOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={async () => {
-                const ok = await postAction(
-                  { action: "change_stage", ...stageForm },
-                  "Stage & status updated!"
-                )
-                if (ok) setStageOpen(false)
-              }}
-              className="bg-[#0ab39c] text-white hover:bg-[#099885]"
-            >
-              Save Stage
-            </Button>
-          </SheetFooter>
+                Save Stage
+              </Button>
+            </SheetFooter>
+          </form>
         </SheetContent>
       </Sheet>
 
@@ -3279,72 +3846,236 @@ export function LeadDetailClient({
         </DialogContent>
       </Dialog>
 
-      {/* ==================== MODAL 7: UPLOAD DOCUMENT ==================== */}
+      {/* ==================== MODAL 7: UPLOAD DOCUMENT (1:1 df-laravel-crm #tab-doc + React Hook Form) ==================== */}
       <Dialog open={docModalOpen} onOpenChange={setDocModalOpen}>
         <DialogContent className="sm:max-w-md">
+          <form
+            onSubmit={docForm.handleSubmit(async (vals) => {
+              if (!docFile) {
+                toast.error("Please select a PDF, JPG, or PNG file to upload")
+                return
+              }
+              setDocUploading(true)
+              const ok = await postAction(
+                {
+                  action: "upload_document",
+                  doc_type: vals.doc_type,
+                  doc_name:
+                    vals.doc_name.trim() || getDocTypeLabel(vals.doc_type),
+                  file_name: docFile.name,
+                  file_size: docFile.size,
+                  file_base64: docFile.base64,
+                },
+                "Document uploaded to DocVerify!"
+              )
+              setDocUploading(false)
+              if (ok) {
+                docForm.reset({ doc_type: "aadhaar", doc_name: "" })
+                setDocFile(null)
+                setDocModalOpen(false)
+              }
+            })}
+          >
+            <DialogHeader>
+              <DialogTitle className="text-sm font-semibold">
+                Upload Document — DocVerify
+              </DialogTitle>
+              <DialogDescription className="text-xs">
+                Select document type and upload a clear PDF, JPG, JPEG, or PNG file (max 5 MB).
+              </DialogDescription>
+            </DialogHeader>
+            <div className="my-4 space-y-3 text-xs">
+              <div>
+                <Label className="mb-1 block text-xs font-semibold">
+                  Document Type *
+                </Label>
+                <Controller
+                  control={docForm.control}
+                  name="doc_type"
+                  rules={{ required: true }}
+                  render={({ field }) => (
+                    <FormSelect
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                    >
+                      {DOC_TYPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </FormSelect>
+                  )}
+                />
+              </div>
+
+              <div>
+                <Label className="mb-1 block text-xs font-semibold">
+                  Document Name{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (Optional)
+                  </span>
+                </Label>
+                <Input
+                  {...docForm.register("doc_name")}
+                  placeholder="e.g. Class 12th CBSE Marksheet"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div>
+                <Label className="mb-1 block text-xs font-semibold">
+                  Select File (PDF / JPG / PNG, max 5 MB) *
+                </Label>
+                <Input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (!f) {
+                      setDocFile(null)
+                      return
+                    }
+                    if (f.size > 5 * 1024 * 1024) {
+                      toast.error("File exceeds 5 MB limit")
+                      e.target.value = ""
+                      return
+                    }
+                    const reader = new FileReader()
+                    reader.onload = () => {
+                      if (typeof reader.result === "string") {
+                        setDocFile({
+                          name: f.name,
+                          size: f.size,
+                          base64: reader.result,
+                        })
+                        if (!docForm.getValues("doc_name")) {
+                          docForm.setValue(
+                            "doc_name",
+                            f.name.replace(/\.[^.]+$/, "")
+                          )
+                        }
+                      }
+                    }
+                    reader.readAsDataURL(f)
+                  }}
+                  className="h-9 text-xs"
+                />
+                {docFile && (
+                  <p className="mt-1 text-[11px] font-medium text-[#0ab39c]">
+                    <i className="ri-checkbox-circle-line mr-1" />
+                    Selected: {docFile.name} ({formatFileSize(docFile.size)})
+                  </p>
+                )}
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDocModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={docUploading}
+                className="bg-[#405189] text-white hover:bg-[#364574]"
+              >
+                {docUploading ? "Uploading..." : "Upload Document"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ==================== MODAL 7B: DOCUMENT PREVIEW VIEWER ==================== */}
+      <Dialog
+        open={Boolean(previewDoc)}
+        onOpenChange={(open) => !open && setPreviewDoc(null)}
+      >
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="text-sm font-semibold">
-              Upload Student Document
+              {previewDoc?.doc_name || previewDoc?.title || "Document Preview"}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Attach KYC or academic documents to DocVerify.
+              Type: {getDocTypeLabel(previewDoc?.doc_type)} · Status:{" "}
+              {String(previewDoc?.status || "pending").toUpperCase()}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 text-xs">
-            <div>
-              <Label className="mb-1 block text-xs">Document Title *</Label>
-              <Input
-                value={docTitle}
-                onChange={(e) => setDocTitle(e.target.value)}
-                placeholder="e.g. 12th Board Marksheet"
-                className="h-9 text-xs"
-              />
+          {previewDoc && (
+            <div className="overflow-hidden rounded-lg border border-border bg-muted/30">
+              {String(previewDoc.file_ext || "").toLowerCase() === "pdf" ? (
+                <iframe
+                  title={previewDoc.doc_name || "PDF Preview"}
+                  src={
+                    previewDoc.view_url ||
+                    `/api/leads/${leadId}/document/${previewDoc.id}`
+                  }
+                  className="h-[440px] w-full bg-white"
+                />
+              ) : (
+                <div className="flex max-h-[440px] items-center justify-center overflow-auto bg-slate-950/5 p-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={
+                      previewDoc.view_url ||
+                      `/api/leads/${leadId}/document/${previewDoc.id}`
+                    }
+                    alt={previewDoc.doc_name || "Document"}
+                    className="max-h-[410px] w-auto rounded object-contain shadow-xs"
+                  />
+                </div>
+              )}
             </div>
-            <div>
-              <Label className="mb-1 block text-xs">Document Category</Label>
-              <FormSelect
-                value={docType}
-                onChange={(e) => setDocType(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+          )}
+          <DialogFooter className="flex-wrap justify-between gap-2 sm:justify-between">
+            <div className="flex items-center gap-1.5">
+              {previewDoc && previewDoc.status !== "approved" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={async () => {
+                    await postAction(
+                      {
+                        action: "verify_doc",
+                        doc_id: previewDoc.id,
+                        status: "approved",
+                      },
+                      "Document approved!"
+                    )
+                    setPreviewDoc(null)
+                  }}
+                  className="bg-[#0ab39c] text-xs text-white hover:bg-[#099885]"
+                >
+                  <i className="ri-check-line mr-1" /> Approve Document
+                </Button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {previewDoc && (
+                <Button asChild size="sm" variant="outline" className="text-xs">
+                  <a
+                    href={
+                      previewDoc.download_url ||
+                      `/api/leads/${leadId}/document/${previewDoc.id}?download=1`
+                    }
+                    download
+                  >
+                    <i className="ri-download-2-line mr-1" /> Download
+                  </a>
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setPreviewDoc(null)}
               >
-                <option value="Academic Marksheet">Academic Marksheet</option>
-                <option value="Identity Proof (Aadhaar/PAN)">
-                  Identity Proof (Aadhaar/PAN)
-                </option>
-                <option value="Entrance Scorecard">Entrance Scorecard</option>
-                <option value="Passport Photograph">Passport Photograph</option>
-              </FormSelect>
+                Close
+              </Button>
             </div>
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDocModalOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={async () => {
-                if (!docTitle.trim()) return
-                const ok = await postAction(
-                  {
-                    action: "upload_doc",
-                    title: docTitle,
-                    doc_type: docType,
-                  },
-                  "Document uploaded to DocVerify!"
-                )
-                if (ok) {
-                  setDocTitle("")
-                  setDocModalOpen(false)
-                }
-              }}
-              className="bg-[#405189] text-white hover:bg-[#364574]"
-            >
-              Upload
-            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -3369,6 +4100,34 @@ export function LeadDetailClient({
                 placeholder="e.g. Hostel fee installment query"
                 className="h-9 text-xs"
               />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="mb-1 block text-xs">Category</Label>
+                <FormSelect
+                  value={ticketCategory}
+                  onValueChange={setTicketCategory}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                >
+                  <option value="admissions">Admissions</option>
+                  <option value="fees_scholarship">Fees &amp; Scholarship</option>
+                  <option value="documents">Document Verification</option>
+                  <option value="hostel_campus">Hostel &amp; Campus</option>
+                  <option value="general">General Query</option>
+                </FormSelect>
+              </div>
+              <div>
+                <Label className="mb-1 block text-xs">Priority</Label>
+                <FormSelect
+                  value={ticketPriority}
+                  onValueChange={setTicketPriority}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </FormSelect>
+              </div>
             </div>
             <div>
               <Label className="mb-1 block text-xs">Query Description *</Label>
@@ -3397,6 +4156,9 @@ export function LeadDetailClient({
                   {
                     action: "create_ticket",
                     subject: ticketSubject,
+                    category: ticketCategory,
+                    priority: ticketPriority,
+                    message: ticketDesc,
                     description: ticketDesc,
                   },
                   "Ticket created!"
@@ -3410,6 +4172,118 @@ export function LeadDetailClient({
               className="bg-[#405189] text-white hover:bg-[#364574]"
             >
               Create Ticket
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ==================== MODAL 9: EDIT LEAD MODAL (ALL 20 FIELDS PREFILLED) ==================== */}
+      <Dialog open={editLeadModalOpen} onOpenChange={setEditLeadModalOpen}>
+        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden p-0 text-xs sm:max-w-3xl">
+          <DialogHeader className="border-b border-border px-5 py-3.5">
+            <DialogTitle className="text-sm font-bold">
+              Edit Lead Profile — {lead.name} (#{lead.id})
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Update personal contact details, location, academic preferences, pipeline stage, and source attribution.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={handleSaveLeadProfile}
+            className="flex flex-1 flex-col overflow-hidden"
+          >
+            <div className="flex-1 overflow-y-auto p-5">
+              {renderEditLeadFields()}
+            </div>
+            <DialogFooter className="border-t border-border px-5 py-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditLeadModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                className="bg-[#405189] text-xs font-semibold text-white hover:bg-[#364574]"
+              >
+                Save Lead Changes
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ==================== MODAL 10: LEAD SCORE & WEIGHT EXPLANATION ==================== */}
+      <Dialog open={scoreExplainOpen} onOpenChange={setScoreExplainOpen}>
+        <DialogContent className="sm:max-w-lg text-xs">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-bold">
+              How Lead Score &amp; Weight Are Calculated
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Real-time breakdown for <strong>{lead.name}</strong> based on profile completeness, pipeline progression, engagement, and repeat inquiries.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="rounded-lg border border-[#405189]/25 bg-[#405189]/5 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#405189]">
+                  1. Lead Score (0 – 100 Readiness Index)
+                </span>
+                <Badge className="bg-[#405189] text-white">
+                  Current: {scoreSummary.totalScore} / 100 ({scoreSummary.grade})
+                </Badge>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Measures conversion readiness across four weighted pillars:
+              </p>
+              <div className="space-y-2 pt-1">
+                {scoreSummary.breakdown.map((b: any) => (
+                  <div
+                    key={b.label}
+                    className="rounded border border-border bg-background p-2"
+                  >
+                    <div className="flex items-center justify-between font-semibold">
+                      <span>{b.label}</span>
+                      <span className="text-[#405189]">
+                        {b.points} / {b.maxPoints} pts
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[10px] text-muted-foreground">
+                      {b.reason}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-[#0ab39c]/30 bg-[#0ab39c]/5 p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#0ab39c]">
+                  2. Lead Weight (Re-Inquiry Frequency)
+                </span>
+                <Badge className="bg-[#0ab39c] text-white">
+                  Current: {scoreSummary.weightCount}x
+                </Badge>
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Matches <code>df-laravel-crm</code>&apos;s{" "}
+                <code>lead_weight_count</code>: starts at <strong>1</strong> when a student first registers and automatically increments by{" "}
+                <strong>+1</strong> every time a repeat/duplicate inquiry is received for the same mobile or email (via Bulk Excel/CSV Upload, WebForms, Landing Pages, Meta/Google Lead Ads, or External API). Higher weight indicates stronger repeat student interest.
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setScoreExplainOpen(false)}
+              className="bg-[#405189] text-white hover:bg-[#364574]"
+            >
+              Got It
             </Button>
           </DialogFooter>
         </DialogContent>

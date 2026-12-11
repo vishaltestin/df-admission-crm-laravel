@@ -1,5 +1,7 @@
 "use client"
 
+import { getUacAction, mutateUacAction } from "@/app/actions/uac"
+
 import * as React from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
@@ -39,8 +41,7 @@ export default function RolePermissionMatrixPage() {
   const [perms, setPerms] = React.useState<Record<string, boolean>>({})
 
   React.useEffect(() => {
-    fetch(`/api/uac?entity=role_permissions&id=${params.id}`)
-      .then((r) => r.json())
+    getUacAction(`entity=role_permissions&id=${params.id}`)
       .then((d) => {
         setRole(d.role)
         try {
@@ -108,15 +109,11 @@ export default function RolePermissionMatrixPage() {
         <div className="flex justify-end pt-2">
           <Button
             onClick={async () => {
-              const res = await fetch("/api/uac", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+              const res = await mutateUacAction({
                   entity: "role_permissions",
                   id: params.id,
                   permissions: perms,
-                }),
-              })
+                })
               if (res.ok) toast.success("Role permissions saved!")
             }}
             className="bg-[#0ab39c] font-semibold text-white hover:bg-[#099885]"

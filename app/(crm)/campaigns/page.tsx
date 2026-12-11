@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -113,8 +115,8 @@ export default function CampaignsPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/crm-resources?resource=campaigns")
-      const d = await res.json()
+      const res = await getCrmResourceAction("resource=campaigns")
+      const d = res
       setCampaigns(d.items || [])
       setEvents(d.events || [])
       setEmailTpls(d.emailTemplates || d.templates || [])
@@ -275,16 +277,12 @@ export default function CampaignsPage() {
                 size="xs"
                 onClick={async (e) => {
                   e.stopPropagation()
-                  const res = await fetch("/api/crm-resources", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
+                  const res = await mutateCrmResourceAction({
                       resource: "campaigns",
                       action: "dispatch",
                       id: c.id,
-                    }),
-                  })
-                  const out = await res.json()
+                    })
+                  const out = res
                   if (res.ok) {
                     toast.success(
                       out.mode === "standalone"
@@ -350,15 +348,11 @@ export default function CampaignsPage() {
                     description: `Are you sure you want to permanently delete campaign "${c.name}" (Subject: "${c.subject}")? This action cannot be undone.`,
                     confirmLabel: "Yes, Delete Campaign",
                     onConfirm: async () => {
-                      const res = await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      const res = await mutateCrmResourceAction({
                           resource: "campaigns",
                           action: "delete",
                           id: c.id,
-                        }),
-                      })
+                        })
                       if (res.ok) {
                         setSelected((prev) =>
                           prev.filter((id) => id !== String(c.id))
@@ -420,15 +414,11 @@ export default function CampaignsPage() {
                         description: `Are you sure you want to permanently delete ${selected.length} selected campaign(s)? This action cannot be undone.`,
                         confirmLabel: `Yes, Delete (${selected.length})`,
                         onConfirm: async () => {
-                          const res = await fetch("/api/crm-resources", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
+                          const res = await mutateCrmResourceAction({
                               resource: "campaigns",
                               action: "bulk_delete",
                               ids: selected,
-                            }),
-                          })
+                            })
                           if (res.ok) {
                             setSelected([])
                             toast.success("Selected campaigns deleted")
@@ -520,10 +510,7 @@ export default function CampaignsPage() {
 
               setSaving(true)
               try {
-                const res = await fetch("/api/crm-resources", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
+                const res = await mutateCrmResourceAction({
                     resource: "campaigns",
                     action: editing ? "update" : "create",
                     id: editing?.id,
@@ -535,9 +522,8 @@ export default function CampaignsPage() {
                     marketing_template_id: form.marketing_template_id || null,
                     marketing_event_id: form.marketing_event_id || null,
                     status: form.status ? "Active" : "Inactive",
-                  }),
-                })
-                const out = await res.json()
+                  })
+                const out = res
                 if (res.ok) {
                   toast.success(
                     editing ? "Campaign updated!" : "Campaign created!"

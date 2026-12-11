@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
@@ -32,8 +34,7 @@ export default function ApplicationSubmissionViewPage() {
   const load = React.useCallback(
     (silent = false) => {
       if (!silent) setInitialLoading(true)
-      fetch(`/api/crm-resources?resource=application_submission&id=${params.id}`)
-        .then((r) => r.json())
+      getCrmResourceAction(`resource=application_submission&id=${params.id}`)
         .then((d) => setPayload(d))
         .finally(() => setInitialLoading(false))
     },
@@ -48,16 +49,12 @@ export default function ApplicationSubmissionViewPage() {
     status?: string
     payment_status?: string
   }) {
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateCrmResourceAction({
         resource: "application_submission",
         action: "update_status",
         id: params.id,
         ...patch,
-      }),
-    })
+      })
     if (res.ok) {
       toast.success("Application submission updated!")
       load(true)
@@ -217,8 +214,12 @@ export default function ApplicationSubmissionViewPage() {
                 <strong>{formMeta?.title || `Form #${submission.lead_form_id}`}</strong>{" "}
                 ({formMeta?.unique_code || "-"}) • Applicant:{" "}
                 <strong>
-                  {lead?.name ||
-                    String(parsedObj.name || `Lead #${submission.lead_id}`)}
+                  {submission.lead_name ||
+                    String(
+                      parsedObj.name ||
+                        lead?.name ||
+                        `Lead #${submission.lead_id}`
+                    )}
                 </strong>
               </p>
             </div>
@@ -292,15 +293,11 @@ export default function ApplicationSubmissionViewPage() {
                     title: "Delete Application Submission?",
                     description: `Are you sure you want to permanently delete Submission #${submission.id}? This action cannot be undone.`,
                     onConfirm: async () => {
-                      const res = await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      const res = await mutateCrmResourceAction({
                           resource: "application_submission",
                           action: "delete",
                           id: submission.id,
-                        }),
-                      })
+                        })
                       if (res.ok) {
                         toast.success("Application submission deleted")
                         router.push(
@@ -354,8 +351,13 @@ export default function ApplicationSubmissionViewPage() {
                     submission.lead_id ? `#${submission.lead_id}` : "-",
                   ],
                   [
+                    "Applicant Name",
+                    submission.lead_name ||
+                      String(parsedObj.name || lead?.name || "-"),
+                  ],
+                  [
                     "Applicant Contact",
-                    `${lead?.mobile || parsedObj.mobile || "-"} • ${lead?.email || parsedObj.email || "-"}`,
+                    `${submission.lead_mobile || parsedObj.mobile || lead?.mobile || "-"} • ${submission.lead_email || parsedObj.email || lead?.email || "-"}`,
                   ],
                   [
                     "Email Verified",

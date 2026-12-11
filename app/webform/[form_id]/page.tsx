@@ -2,12 +2,20 @@
 
 import * as React from "react"
 import { useParams } from "next/navigation"
+import { useForm, Controller } from "react-hook-form"
 import { toast } from "sonner"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { FormSelect } from "@/components/ui/form-select"
+import { DatePicker } from "@/components/ui/date-time-picker"
+import {
+  getPublicWebformAction,
+  submitPublicWebformAction,
+} from "@/app/actions/public-webform"
+import { handleOtpAction } from "@/app/actions/otp"
 
 export default function PublicWebFormPage() {
   const params = useParams<{ form_id: string }>()
@@ -24,7 +32,6 @@ export default function PublicWebFormPage() {
     programs: [],
     courses: [],
   })
-  const [values, setValues] = React.useState<Record<string, string>>({})
   const [otpInput, setOtpInput] = React.useState("")
   const [otpSent, setOtpSent] = React.useState(false)
   const [otpVerified, setOtpVerified] = React.useState(false)
@@ -35,19 +42,43 @@ export default function PublicWebFormPage() {
   const [termsChecked, setTermsChecked] = React.useState(true)
   const [doneMsg, setDoneMsg] = React.useState("")
 
+  const formMethods = useForm<Record<string, string>>({
+    defaultValues: {},
+  })
+  const { register, control, watch, reset, handleSubmit } = formMethods
+  const values = watch()
+
   React.useEffect(() => {
-    fetch(`/api/public-webform?form_id=${params.form_id}`)
-      .then((r) => r.json())
-      .then((d) => {
-        setForm(d.form)
+    getPublicWebformAction(params.form_id || "").then((d) => {
+      setForm(d.form)
         const list =
           d.attributes && d.attributes.length > 0
             ? d.attributes
             : [
-                { name: "name", placeholder: "Enter name", type: "text", is_required: true },
-                { name: "email", placeholder: "Enter email", type: "email", is_required: true },
-                { name: "mobile", placeholder: "Enter mobile", type: "mobile_otp", is_required: true },
-                { name: "city", placeholder: "Enter city", type: "text", is_required: false },
+                {
+                  name: "name",
+                  placeholder: "Enter name",
+                  type: "text",
+                  is_required: true,
+                },
+                {
+                  name: "email",
+                  placeholder: "Enter email",
+                  type: "email",
+                  is_required: true,
+                },
+                {
+                  name: "mobile",
+                  placeholder: "Enter mobile",
+                  type: "mobile_otp",
+                  is_required: true,
+                },
+                {
+                  name: "city",
+                  placeholder: "Enter city",
+                  type: "text",
+                  is_required: false,
+                },
               ]
         setAttrs(list)
         setLookups({
@@ -60,17 +91,13 @@ export default function PublicWebFormPage() {
         })
         const defaults: Record<string, string> = {}
         for (const a of list) {
-          if (a.default_value) defaults[a.name] = String(a.default_value)
+          defaults[a.name] = a.default_value ? String(a.default_value) : ""
         }
-        setValues(defaults)
+        reset(defaults)
       })
-  }, [params.form_id])
+  }, [params.form_id, reset])
 
-  const setVal = (key: string, val: string) =>
-    setValues((prev) => ({ ...prev, [key]: val }))
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
+  async function onSubmit(submittedVals: Record<string, string>) {
     const hasCaptcha = attrs.some((a) => a.type === "captcha" && !a.is_hidden)
     if (
       hasCaptcha &&
@@ -79,32 +106,36 @@ export default function PublicWebFormPage() {
       toast.error("Please enter the matching security captcha code.")
       return
     }
-    const res = await fetch("/api/public-webform", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        form_id: params.form_id,
-        name: values.name || "",
-        mobile: values.mobile || "",
-        email: values.email || "",
-        city: values.city || "",
-        state: values.state || "",
-        country: values.country || "",
-        extra: values,
-        otp_verified: otpVerified,
-      }),
+    const out = await submitPublicWebformAction({
+      form_id: params.form_id,
+      name: submittedVals.name || "",
+      mobile: submittedVals.mobile || "",
+      email: submittedVals.email || "",
+      city: submittedVals.city || "",
+      state: submittedVals.state || "",
+      country: submittedVals.country || "",
+      extra: submittedVals,
+      otp_verified: otpVerified,
     })
-    const out = await res.json()
-    if (res.ok) {
+    if (out.ok) {
+      const targetUrl = String(
+        out.redirect_url || form?.submit_success_content || ""
+      ).trim()
       if (
         form?.submit_success_action === "redirect" &&
-        form?.submit_success_content?.startsWith("http")
+        (targetUrl.startsWith("http://") ||
+          targetUrl.startsWith("https://") ||
+          targetUrl.startsWith("/"))
       ) {
-        window.location.href = form.submit_success_content
+        window.location.href = targetUrl
         return
       }
-      setDoneMsg(out.message)
+      setDoneMsg(out.message || "")
       toast.success("Form submitted!")
+    } else {
+      toast.error(
+        (out as { error?: string }).error || "Submission failed"
+      )
     }
   }
 
@@ -137,7 +168,7 @@ export default function PublicWebFormPage() {
             {doneMsg}
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-3">
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
             {attrs
               .filter((a) => !a.is_hidden)
               .map((a, idx) => {
@@ -170,7 +201,9 @@ export default function PublicWebFormPage() {
                     <div key={idx} className="space-y-1">
                       <label
                         className="block text-[11px] font-medium"
-                        style={{ color: form?.attribute_label_color || "#546e7a" }}
+                        style={{
+                          color: form?.attribute_label_color || "#546e7a",
+                        }}
                       >
                         Security Captcha *
                       </label>
@@ -195,7 +228,9 @@ export default function PublicWebFormPage() {
                     <div key={idx} className="space-y-1.5">
                       <label
                         className="block text-[11px] font-medium capitalize"
-                        style={{ color: form?.attribute_label_color || "#546e7a" }}
+                        style={{
+                          color: form?.attribute_label_color || "#546e7a",
+                        }}
                       >
                         {labelText} {a.is_required ? "*" : ""}
                       </label>
@@ -203,8 +238,9 @@ export default function PublicWebFormPage() {
                         <Input
                           required={Boolean(a.is_required)}
                           placeholder={a.placeholder || "Enter mobile"}
-                          value={val}
-                          onChange={(e) => setVal(a.name, e.target.value)}
+                          {...register(a.name, {
+                            required: Boolean(a.is_required),
+                          })}
                           className="h-9 flex-1 border-slate-300 bg-white text-xs text-slate-900"
                         />
                         {!otpVerified ? (
@@ -216,17 +252,12 @@ export default function PublicWebFormPage() {
                                 toast.error("Enter mobile number first")
                                 return
                               }
-                              const r = await fetch("/api/otp", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({
-                                  action: "send",
-                                  type: "mobile",
-                                  recipient: val,
-                                }),
+                              const d = await handleOtpAction({
+                                action: "send",
+                                type: "mobile",
+                                recipient: val,
                               })
-                              const d = await r.json()
-                              if (r.ok) {
+                              if (d.ok) {
                                 setOtpSent(true)
                                 setOtpInput(d.demo_otp || "")
                                 toast.success(d.message)
@@ -254,14 +285,10 @@ export default function PublicWebFormPage() {
                             type="button"
                             size="sm"
                             onClick={async () => {
-                              const r = await fetch("/api/otp", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({
-                                  action: "verify",
-                                  recipient: val,
-                                  otp_code: otpInput,
-                                }),
+                              const r = await handleOtpAction({
+                                action: "verify",
+                                recipient: val,
+                                otp_code: otpInput,
                               })
                               if (r.ok) {
                                 setOtpVerified(true)
@@ -281,11 +308,16 @@ export default function PublicWebFormPage() {
                 }
 
                 if (
-                  ["country", "state", "city", "institute", "programme", "course", "select"].includes(
-                    a.type
-                  )
+                  [
+                    "country",
+                    "state",
+                    "city",
+                    "institute",
+                    "programme",
+                    "course",
+                    "select",
+                  ].includes(a.type)
                 ) {
-                   
                   let opts: { value: string; label: string }[] = []
                   if (a.type === "country") {
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -335,23 +367,58 @@ export default function PublicWebFormPage() {
                     <div key={idx}>
                       <label
                         className="mb-1 block text-[11px] font-medium capitalize"
-                        style={{ color: form?.attribute_label_color || "#546e7a" }}
+                        style={{
+                          color: form?.attribute_label_color || "#546e7a",
+                        }}
                       >
                         {labelText} {a.is_required ? "*" : ""}
                       </label>
-                      <select
-                        required={Boolean(a.is_required)}
-                        value={val}
-                        onChange={(e) => setVal(a.name, e.target.value)}
-                        className="h-9 w-full rounded border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                      <Controller
+                        control={control}
+                        name={a.name}
+                        render={({ field }) => (
+                          <FormSelect
+                            value={field.value || ""}
+                            onValueChange={field.onChange}
+                            placeholder={`Select ${labelText}`}
+                            className="h-9 w-full border-slate-300 bg-white text-xs text-slate-900"
+                          >
+                            <option value="">Select {labelText}</option>
+                            {opts.map((o, oi) => (
+                              <option key={oi} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </FormSelect>
+                        )}
+                      />
+                    </div>
+                  )
+                }
+
+                if (a.type === "date") {
+                  return (
+                    <div key={idx}>
+                      <label
+                        className="mb-1 block text-[11px] font-medium capitalize"
+                        style={{
+                          color: form?.attribute_label_color || "#546e7a",
+                        }}
                       >
-                        <option value="">Select {labelText}</option>
-                        {opts.map((o, oi) => (
-                          <option key={oi} value={o.value}>
-                            {o.label}
-                          </option>
-                        ))}
-                      </select>
+                        {labelText} {a.is_required ? "*" : ""}
+                      </label>
+                      <Controller
+                        control={control}
+                        name={a.name}
+                        render={({ field }) => (
+                          <DatePicker
+                            value={field.value || ""}
+                            onChange={field.onChange}
+                            placeholder={a.placeholder || `Pick ${labelText}`}
+                            className="border-slate-300 bg-white text-slate-900"
+                          />
+                        )}
+                      />
                     </div>
                   )
                 }
@@ -361,7 +428,9 @@ export default function PublicWebFormPage() {
                     <div key={idx}>
                       <label
                         className="mb-1 block text-[11px] font-medium capitalize"
-                        style={{ color: form?.attribute_label_color || "#546e7a" }}
+                        style={{
+                          color: form?.attribute_label_color || "#546e7a",
+                        }}
                       >
                         {labelText} {a.is_required ? "*" : ""}
                       </label>
@@ -369,8 +438,9 @@ export default function PublicWebFormPage() {
                         rows={2}
                         required={Boolean(a.is_required)}
                         placeholder={a.placeholder || ""}
-                        value={val}
-                        onChange={(e) => setVal(a.name, e.target.value)}
+                        {...register(a.name, {
+                          required: Boolean(a.is_required),
+                        })}
                         className="border-slate-300 bg-white text-xs text-slate-900"
                       />
                     </div>
@@ -381,7 +451,9 @@ export default function PublicWebFormPage() {
                   <div key={idx}>
                     <label
                       className="mb-1 block text-[11px] font-medium capitalize"
-                      style={{ color: form?.attribute_label_color || "#546e7a" }}
+                      style={{
+                        color: form?.attribute_label_color || "#546e7a",
+                      }}
                     >
                       {labelText} {a.is_required ? "*" : ""}
                     </label>
@@ -392,13 +464,12 @@ export default function PublicWebFormPage() {
                           ? "email"
                           : a.type === "number"
                             ? "number"
-                            : a.type === "date"
-                              ? "date"
-                              : "text"
+                            : "text"
                       }
                       placeholder={a.placeholder || `Enter ${labelText}`}
-                      value={val}
-                      onChange={(e) => setVal(a.name, e.target.value)}
+                      {...register(a.name, {
+                        required: Boolean(a.is_required),
+                      })}
                       className="h-9 border-slate-300 bg-white text-xs text-slate-900"
                     />
                   </div>

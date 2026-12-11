@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -163,8 +165,8 @@ export default function WebhooksPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/crm-resources?resource=webhooks")
-      const d = await res.json()
+      const res = await getCrmResourceAction("resource=webhooks")
+      const d = res
       setItems(d.items || [])
     } catch {
       toast.error("Failed to load webhooks")
@@ -279,16 +281,12 @@ export default function WebhooksPage() {
                 type="button"
                 size="xs"
                 onClick={async () => {
-                  const res = await fetch("/api/crm-resources", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
+                  const res = await mutateCrmResourceAction({
                       resource: "webhooks",
                       action: "test",
                       id: w.id,
-                    }),
-                  })
-                  const out = await res.json()
+                    })
+                  const out = res
                   if (res.ok) {
                     toast.success(out.message || "Webhook test dispatched!")
                     setTestPreview({
@@ -353,15 +351,11 @@ export default function WebhooksPage() {
                     description: `Are you sure you want to permanently delete webhook "${w.name}" (${w.end_point})? This action cannot be undone.`,
                     confirmLabel: "Yes, Delete Webhook",
                     onConfirm: async () => {
-                      const res = await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      const res = await mutateCrmResourceAction({
                           resource: "webhooks",
                           action: "delete",
                           id: w.id,
-                        }),
-                      })
+                        })
                       if (res.ok) {
                         setSelected((prev) =>
                           prev.filter((id) => id !== String(w.id))
@@ -481,15 +475,11 @@ export default function WebhooksPage() {
                         description: `Are you sure you want to permanently delete ${selected.length} selected webhook(s)?`,
                         confirmLabel: `Yes, Delete (${selected.length})`,
                         onConfirm: async () => {
-                          const res = await fetch("/api/crm-resources", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
+                          const res = await mutateCrmResourceAction({
                               resource: "webhooks",
                               action: "bulk_delete",
                               ids: selected,
-                            }),
-                          })
+                            })
                           if (res.ok) {
                             setSelected([])
                             toast.success("Selected webhooks deleted")
@@ -562,10 +552,7 @@ export default function WebhooksPage() {
                       form.payload_type === "form-data"
                     ? JSON.stringify(formEncoded.filter((r) => r.key))
                     : ""
-              const res = await fetch("/api/crm-resources", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+              const res = await mutateCrmResourceAction({
                   resource: "webhooks",
                   action: editing ? "update" : "create",
                   id: editing?.id,
@@ -579,8 +566,7 @@ export default function WebhooksPage() {
                   payload_type: form.payload_type,
                   raw_payload_type: form.raw_payload_type,
                   payload: payloadVal,
-                }),
-              })
+                })
               if (res.ok) {
                 toast.success(
                   editing ? "Webhook updated!" : "Webhook created!"

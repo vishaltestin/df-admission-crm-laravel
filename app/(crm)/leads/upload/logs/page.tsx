@@ -8,15 +8,14 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { DataTable, type ColumnDef } from "@/components/ui/data-table"
+import { getLeadUploadLogsAction } from "@/app/actions/lead-upload"
 
 export default function LeadUploadLogsPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [logs, setLogs] = React.useState<any[]>([])
 
   React.useEffect(() => {
-    fetch("/api/leads/upload")
-      .then((r) => r.json())
-      .then((d) => setLogs(d.items || []))
+    getLeadUploadLogsAction().then((d) => setLogs(d.logs || []))
   }, [])
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -38,11 +37,11 @@ export default function LeadUploadLogsPage() {
       },
       { accessorKey: "total_rows", header: "Total Rows" },
       {
-        accessorKey: "success_rows",
+        accessorKey: "valid_rows",
         header: "Success",
         cell: ({ row }) => (
           <span className="font-semibold text-[#0ab39c]">
-            {row.original.success_rows}
+            {row.original.valid_rows ?? row.original.success_rows ?? 0}
           </span>
         ),
       },

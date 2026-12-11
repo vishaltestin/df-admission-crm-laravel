@@ -8,6 +8,14 @@ import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import type { SessionContext } from "@/lib/session"
 import {
+  getNotificationsAction,
+  mutateNotificationsAction,
+} from "@/app/actions/notifications"
+import {
+  runCronJobAction,
+  switchContextAction,
+} from "@/app/actions/shell"
+import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -1040,9 +1048,7 @@ export function AdminShell({
     async (tab?: "all" | "message" | "alert") => {
       const targetTab = tab ?? notiTabRef.current
       try {
-        const res = await fetch(`/api/notifications?type=${targetTab}`)
-        if (!res.ok) return
-        const data = await res.json()
+        const data = await getNotificationsAction(targetTab)
         setUnreadCount(Number(data.unreadCount || 0))
         setTotalNotiCount(Number(data.totalCount || 0))
         setNotifications(Array.isArray(data.items) ? data.items : [])
@@ -1059,33 +1065,21 @@ export function AdminShell({
 
   async function handleSwitchInstitute(id: number | null) {
     setInstPopoverOpen(false)
-    await fetch("/api/context", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        id ? { action: "switch_institute", id } : { action: "clear_institute" }
-      ),
-    })
+    await switchContextAction(
+      id ? { action: "switch_institute", id } : { action: "clear_institute" }
+    )
     toast.success(id ? "Switched active institute" : "Viewing all institutes")
     router.refresh()
   }
 
   async function handleSwitchOrg(id: number) {
-    await fetch("/api/context", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "switch_org", id }),
-    })
+    await switchContextAction({ action: "switch_org", id })
     toast.success("Switched active organization")
     router.refresh()
   }
 
   async function handleMarkAllRead() {
-    await fetch("/api/notifications", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "read_all" }),
-    })
+    await mutateNotificationsAction({ action: "read_all" })
     setSelectedNotiIds([])
     await loadNotifications(notiTab)
     toast.success("All notifications marked as read")
@@ -1093,10 +1087,9 @@ export function AdminShell({
 
   async function handleMarkSelectedRead() {
     if (selectedNotiIds.length === 0) return
-    await fetch("/api/notifications", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "read_bulk", ids: selectedNotiIds }),
+    await mutateNotificationsAction({
+      action: "read_bulk",
+      ids: selectedNotiIds,
     })
     setSelectedNotiIds([])
     await loadNotifications(notiTab)
@@ -1109,12 +1102,7 @@ export function AdminShell({
     setPendingCron(null)
     const t = toast.loading("Running cron job...")
     try {
-      const res = await fetch("/api/cron", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ job }),
-      })
-      const data = await res.json()
+      const data = await runCronJobAction(job)
       toast.dismiss(t)
       toast.success(data.message || "Cron completed")
       router.refresh()

@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -91,8 +93,7 @@ export default function AttributesPage() {
   })
 
   const load = React.useCallback(() => {
-    fetch("/api/crm-resources?resource=attributes")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=attributes")
       .then((d) => setItems(d.items || []))
   }, [])
 
@@ -244,15 +245,11 @@ export default function AttributesPage() {
                       title: "Delete Custom Attribute?",
                       description: `Are you sure you want to delete attribute "${a.name || a.code}"?`,
                       onConfirm: async () => {
-                        await fetch("/api/crm-resources", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
+                        await mutateCrmResourceAction({
                             resource: "attributes",
                             action: "delete",
                             id: a.id,
-                          }),
-                        })
+                          })
                         toast.success("Attribute deleted")
                         load()
                       },
@@ -291,15 +288,11 @@ export default function AttributesPage() {
                       title: `Delete ${selectedIds.length} Attribute(s)?`,
                       description: `Are you sure you want to permanently delete ${selectedIds.length} selected attribute(s)?`,
                       onConfirm: async () => {
-                        await fetch("/api/crm-resources", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
+                        await mutateCrmResourceAction({
                             resource: "attributes",
                             action: "bulk_delete",
                             ids: selectedIds,
-                          }),
-                        })
+                          })
                         toast.success("Selected attributes deleted")
                         setSelectedIds([])
                         load()
@@ -353,16 +346,12 @@ export default function AttributesPage() {
           <form
             onSubmit={async (e) => {
               e.preventDefault()
-              const res = await fetch("/api/crm-resources", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+              const res = await mutateCrmResourceAction({
                   resource: "attributes",
                   action: editing ? "update" : "create",
                   id: editing?.id,
                   ...form,
-                }),
-              })
+                })
               if (res.ok) {
                 toast.success(
                   editing ? "Attribute updated!" : "Attribute created!"

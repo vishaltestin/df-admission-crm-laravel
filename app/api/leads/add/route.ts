@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { safeBigInt, serializeData } from "@/lib/serialize"
 
+function normalizePhoneTail(mobile: string | null | undefined): string {
+  const digits = String(mobile || "").replace(/\D+/g, "")
+  return digits.length >= 10 ? digits.slice(-10) : digits
+}
+
 async function handlePublicLeadAdd(payload: Record<string, unknown>) {
   const mobile = String(payload.mobile || "").trim()
   const name = String(payload.name || "API Lead").trim()
@@ -12,8 +17,73 @@ async function handlePublicLeadAdd(payload: Record<string, unknown>) {
     )
   }
 
-  const orgId = Number(payload.organization_id) > 0 ? Number(payload.organization_id) : 1
+  const orgId =
+    Number(payload.organization_id) > 0 ? Number(payload.organization_id) : 1
   const now = new Date()
+
+  const extraMeta: Record<string, string> = {}
+  for (const k of [
+    "source",
+    "medium",
+    "campaign",
+    "upload_via",
+    "source_type",
+    "description",
+    "page_slug",
+  ]) {
+    if (payload[k]) extraMeta[k] = String(payload[k])
+  }
+
+  // Repeat-inquiry detection: increment lead_weight_count (+1) if mobile already exists
+  const phoneTail = normalizePhoneTail(mobile)
+  const existingLead =
+    phoneTail.length >= 10
+      ? await prisma.leads.findFirst({
+          where: {
+            organization_id: BigInt(orgId),
+            mobile: { contains: phoneTail },
+          },
+          orderBy: { id: "desc" },
+        })
+      : null
+
+  if (existingLead) {
+    const nextWeight = Number(existingLead.lead_weight_count || 1) + 1
+    const updated = await prisma.leads.update({
+      where: { id: existingLead.id },
+      data: {
+        lead_weight_count: nextWeight,
+        email:
+          existingLead.email ||
+          (payload.email ? String(payload.email) : null),
+        city:
+          existingLead.city || (payload.city ? String(payload.city) : null),
+        updated_at: now,
+      },
+    })
+
+    await prisma.lead_activity_logs.create({
+      data: {
+        organization_id: BigInt(orgId),
+        lead_id: updated.id,
+        action: "repeat_inquiry",
+        description: `Repeat inquiry received for ${name} (${mobile}) — Lead Weight incremented to ${nextWeight}${
+          extraMeta.page_slug ? ` via LP /lp/${extraMeta.page_slug}` : ""
+        }`,
+        created_at: now,
+        updated_at: now,
+      },
+    })
+
+    return NextResponse.json(
+      serializeData({
+        status: true,
+        message: "Repeat inquiry recorded and Lead Weight incremented",
+        lead_id: updated.id,
+        lead_weight_count: nextWeight,
+      })
+    )
+  }
 
   const explicitPipeId = safeBigInt(payload.pipeline_id)
   const defaultPipe = explicitPipeId
@@ -45,11 +115,6 @@ async function handlePublicLeadAdd(payload: Record<string, unknown>) {
         orderBy: { sort_order: "asc" },
       })
 
-  const extraMeta: Record<string, string> = {}
-  for (const k of ["source", "medium", "campaign", "upload_via", "source_type"]) {
-    if (payload[k]) extraMeta[k] = String(payload[k])
-  }
-
   const lead = await prisma.leads.create({
     data: {
       name,
@@ -60,26 +125,28 @@ async function handlePublicLeadAdd(payload: Record<string, unknown>) {
       email: payload.email ? String(payload.email) : null,
       city: payload.city ? String(payload.city) : null,
       state: payload.state ? String(payload.state) : null,
-      country: payload.country ? String(payload.country) : "1",
+      country: payload.country ? String(payload.country) : "80",
       organization_id: BigInt(orgId),
       institute_id: safeBigInt(payload.institute_id),
       programme_id: safeBigInt(payload.programme_id),
       faculty_id: safeBigInt(payload.faculty_id),
       lead_source_id: safeBigInt(payload.lead_source_id),
       lead_campaign_id: safeBigInt(payload.lead_campaign_id),
-      lead_marketing_event: Number(payload.lead_marketing_event) > 0
-        ? Number(payload.lead_marketing_event)
-        : null,
+      lead_marketing_event:
+        Number(payload.lead_marketing_event) > 0
+          ? Number(payload.lead_marketing_event)
+          : null,
       pipeline_id: resolvedPipeId,
       stage_id:
         explicitStageId ?? (firstStage ? BigInt(firstStage.id) : null),
       lead_status_id: explicitStatusId ?? firstStatus?.id ?? null,
       lead_sub_status_id: safeBigInt(payload.lead_sub_status_id),
-      lead_assign_to: safeBigInt(payload.lead_assign_to, BigInt(0)) ?? BigInt(0),
+      lead_assign_to:
+        safeBigInt(payload.lead_assign_to, BigInt(0)) ?? BigInt(0),
       lead_score: Number.isFinite(Number(payload.lead_score))
         ? Number(payload.lead_score)
-        : 45,
-      lead_weight_count: 5,
+        : 35,
+      lead_weight_count: 1,
       lead_registration_date: now,
       extra_fields_json:
         Object.keys(extraMeta).length > 0 ? JSON.stringify(extraMeta) : null,
@@ -93,8 +160,8 @@ async function handlePublicLeadAdd(payload: Record<string, unknown>) {
       organization_id: BigInt(orgId),
       lead_id: lead.id,
       action: "api_lead_created",
-      description: `Lead ${name} captured via External Lead Capture API${
-        extraMeta.upload_via ? ` (${extraMeta.upload_via})` : ""
+      description: `Lead ${name} captured via Landing Page / External API${
+        extraMeta.page_slug ? ` (/lp/${extraMeta.page_slug})` : ""
       }`,
       created_at: now,
       updated_at: now,
@@ -106,6 +173,7 @@ async function handlePublicLeadAdd(payload: Record<string, unknown>) {
       status: true,
       message: "Lead captured successfully",
       lead_id: lead.id,
+      lead_weight_count: 1,
     })
   )
 }

@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
   ],
   experimental: {
     serverActions: {
+      bodySizeLimit: "16mb",
       allowedOrigins: ["*.e2b.app", "**.e2b.app", "localhost:3000"],
     },
   },

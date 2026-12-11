@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -13,8 +15,7 @@ export default function WhatsappLogsPage() {
   const [loading, setLoading] = React.useState(true)
 
   React.useEffect(() => {
-    fetch("/api/crm-resources?resource=raw_data&sub=whatsapp")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=raw_data&sub=whatsapp")
       .then((d) => setLogs(d.whatsappLogs || d.items || []))
       .finally(() => setLoading(false))
   }, [])

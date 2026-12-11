@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -65,8 +67,8 @@ export default function InstituteManagerPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const r = await fetch("/api/crm-resources?resource=institutes")
-      const d = await r.json()
+      const r = await getCrmResourceAction("resource=institutes")
+      const d = r
       const insts = d.institutes || []
       const progs = d.programs || []
       setInstitutes(insts)
@@ -151,10 +153,7 @@ export default function InstituteManagerPage() {
           ? "programs"
           : "courses"
 
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateCrmResourceAction({
         resource,
         action: editing ? "update" : "create",
         id: editing?.id,
@@ -162,8 +161,7 @@ export default function InstituteManagerPage() {
         institute_id: form.institute_id || selectedInstId || null,
         program_id:
           modal === "course" ? form.program_id || null : form.program_id,
-      }),
-    })
+      })
 
     if (!res.ok) {
       toast.error("Failed to save item")
@@ -208,11 +206,7 @@ export default function InstituteManagerPage() {
         name || `#${id}`
       }"? This action cannot be undone.`,
       onConfirm: async () => {
-        const res = await fetch("/api/crm-resources", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ resource, action: "delete", id }),
-        })
+        const res = await mutateCrmResourceAction({ resource, action: "delete", id })
         if (!res.ok) {
           toast.error(`Failed to delete ${singular.toLowerCase()}`)
           return
@@ -227,16 +221,12 @@ export default function InstituteManagerPage() {
     courseId: string | number,
     programId: string
   ) {
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateCrmResourceAction({
         resource: "courses",
         action: "assign_program",
         id: courseId,
         program_id: programId || null,
-      }),
-    })
+      })
     if (res.ok) {
       toast.success(
         programId ? "Course assigned to program" : "Course unassigned"

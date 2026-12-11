@@ -21,6 +21,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  createCalendarEventAction,
+  getCalendarEventsAction,
+} from "@/app/actions/calendar"
 
 export default function FollowUpCalendarPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -37,12 +41,10 @@ export default function FollowUpCalendarPage() {
   })
 
   const load = React.useCallback(() => {
-    fetch("/api/calendar/events")
-      .then((r) => r.json())
-      .then((d) => {
-        setEvents(d.events || [])
-        setLeads(d.leads || [])
-      })
+    getCalendarEventsAction().then((d) => {
+      setEvents(d.events || [])
+      setLeads(d.leads || [])
+    })
   }, [])
 
   React.useEffect(() => {
@@ -166,15 +168,13 @@ export default function FollowUpCalendarPage() {
           <form
             onSubmit={async (e) => {
               e.preventDefault()
-              const res = await fetch("/api/calendar/events", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(form),
-              })
+              const res = await createCalendarEventAction(form)
               if (res.ok) {
                 toast.success("Follow-up scheduled!")
                 setShowAdd(false)
                 load()
+              } else {
+                toast.error(res.error || "Failed to schedule follow-up")
               }
             }}
             className="space-y-3"

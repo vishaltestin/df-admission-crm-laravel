@@ -1,5 +1,7 @@
 "use client"
 
+import { getSettingsIntegrationsAction, mutateSettingsIntegrationsAction } from "@/app/actions/settings"
+
 import * as React from "react"
 import { toast } from "sonner"
 import {
@@ -415,8 +417,7 @@ export default function IvrSettingsPage() {
 
   React.useEffect(() => {
     setOrigin(window.location.origin)
-    fetch("/api/settings-integrations?section=ivr")
-      .then((r) => r.json())
+    getSettingsIntegrationsAction("section=ivr")
       .then((d) => {
         if (d.ivr) {
           setForm({
@@ -440,7 +441,7 @@ export default function IvrSettingsPage() {
     ""
   )
   const displayAuth = form.authcode || "<YOUR_AUTHCODE>"
-  const cdrWebhookUrl = `${origin || "https://crm.domain.com"}/api/ivr-call`
+  const cdrWebhookUrl = `${origin || "https://crm.domain.com"}/api/webhook/ivr`
 
   const filteredCategories = React.useMemo(() => {
     const q = endpointSearch.trim().toLowerCase()
@@ -462,16 +463,12 @@ export default function IvrSettingsPage() {
     e.preventDefault()
     setSaving(true)
     try {
-      const res = await fetch("/api/settings-integrations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await mutateSettingsIntegrationsAction({
           section: "ivr",
           ...form,
           status: form.status ? 1 : 0,
-        }),
-      })
-      const out = await res.json()
+        })
+      const out = res
       if (res.ok) {
         toast.success(out.message || "IVR settings updated!")
       } else {
@@ -489,17 +486,13 @@ export default function IvrSettingsPage() {
     }
     setTesting(true)
     try {
-      const res = await fetch("/api/settings-integrations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await mutateSettingsIntegrationsAction({
           section: "ivr",
           action: "test",
           base_url: form.base_url,
           authcode: form.authcode,
-        }),
-      })
-      const out = await res.json()
+        })
+      const out = res
       if (res.ok) {
         toast.success(out.message || "Cloud Telephony connection verified!")
       } else {

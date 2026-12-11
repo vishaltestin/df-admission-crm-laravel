@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { FormSelect } from "@/components/ui/form-select"
+import { storeLeadAction } from "@/app/actions/leads"
 
 const INPUT_FIELDS_DOC = [
   {
@@ -182,7 +183,7 @@ export function LeadCreateApiModal({
       typeof window !== "undefined"
         ? window.location.origin
         : "https://crm.example.com"
-    return `curl -X POST "${origin}/api/leads/store" \\
+    return `curl -X POST "${origin}/api/leads/add" \\
   -H "Content-Type: application/json" \\
   -d '${JSON.stringify(cleanBody, null, 2)}'`
   }, [cleanBody])
@@ -190,21 +191,19 @@ export function LeadCreateApiModal({
   async function runLiveTest() {
     setSending(true)
     try {
-      const res = await fetch("/api/leads/store", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(cleanBody),
-      })
-      const json = await res.json().catch(() => ({}))
+      const json = await storeLeadAction(cleanBody)
+      const statusCode = json.ok ? 200 : 422
       setLastResult({
-        status: res.status,
+        status: statusCode,
         body: JSON.stringify(json, null, 2),
       })
-      if (res.ok) {
-        toast.success(`Lead created successfully! Lead ID #${json.lead_id}`)
+      if (json.ok) {
+        toast.success(
+          `Lead created successfully! Lead ID #${(json as Record<string, unknown>).lead_id}`
+        )
         onLeadCreated?.()
       } else {
-        toast.error(json.message || `API returned HTTP ${res.status}`)
+        toast.error(json.message || `Validation failed (${statusCode})`)
       }
     } finally {
       setSending(false)
@@ -258,11 +257,8 @@ export function LeadCreateApiModal({
                   <div>
                     <strong>Primary Endpoint:</strong>{" "}
                     <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-semibold text-[#405189]">
-                      /api/leads/store
-                    </code>{" "}
-                    <span className="text-muted-foreground">
-                      (Alias: <code>/api/leads/add</code>)
-                    </span>
+                      /api/leads/add
+                    </code>
                   </div>
                   <div className="text-[11px] text-muted-foreground">
                     Content-Type: <code>application/json</code> • Supports authenticated CRM session or external webhook JSON POST.
@@ -577,7 +573,7 @@ export function LeadCreateApiModal({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <div className="mb-1 font-semibold">
-                    JSON Request Body → <code>POST /api/leads/store</code>
+                    JSON Request Body → <code>POST /api/leads/add</code>
                   </div>
                   <pre className="max-h-48 overflow-auto rounded-md bg-slate-900 p-3 font-mono text-[11px] text-sky-300">
                     {JSON.stringify(cleanBody, null, 2)}

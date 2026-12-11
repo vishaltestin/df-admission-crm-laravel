@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { FlaskConical, Plus, Trash2, Users } from "lucide-react"
@@ -85,8 +87,8 @@ export default function LeadDistributionPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const r = await fetch("/api/crm-resources?resource=lead_distribution")
-      const d = await r.json()
+      const r = await getCrmResourceAction("resource=lead_distribution")
+      const d = r
       setRules(d.items || [])
       setSources(d.sources || [])
       setUsers(d.users || [])
@@ -220,10 +222,7 @@ export default function LeadDistributionPage() {
 
     setSavingRule(true)
     try {
-      const res = await fetch("/api/crm-resources", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await mutateCrmResourceAction({
           resource: "lead_distribution",
           action: editingRule ? "update" : "create",
           id: editingRule?.id,
@@ -237,9 +236,8 @@ export default function LeadDistributionPage() {
             assign_id: Number(r.assign_id),
             percentage: r.percentage === "" ? null : Number(r.percentage),
           })),
-        }),
-      })
-      const out = await res.json()
+        })
+      const out = res
       if (res.ok) {
         toast.success(
           editingRule
@@ -259,17 +257,13 @@ export default function LeadDistributionPage() {
   async function runSimulation() {
     setSimRunning(true)
     try {
-      const res = await fetch("/api/crm-resources", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await mutateCrmResourceAction({
           resource: "lead_distribution",
           action: "simulate",
           source_id: simSourceId ? Number(simSourceId) : 0,
           count: Math.max(1, Math.min(1000, Number(simCount || 100))),
-        }),
-      })
-      const out = await res.json()
+        })
+      const out = res
       if (res.ok) {
         setSimResult({
           ruleType: out.ruleType || out.matchedRule || "Distribution Engine",
@@ -375,15 +369,11 @@ export default function LeadDistributionPage() {
               <Switch
                 checked={Boolean(r.is_active)}
                 onCheckedChange={async () => {
-                  await fetch("/api/crm-resources", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
+                  await mutateCrmResourceAction({
                       resource: "lead_distribution",
                       action: "toggle",
                       id: r.id,
-                    }),
-                  })
+                    })
                   toast.success("Rule status updated")
                   load()
                 }}
@@ -439,15 +429,11 @@ export default function LeadDistributionPage() {
                     title: "Delete Distribution Rule?",
                     description: `Are you sure you want to delete "${r.rule_name || r.name}"? All its user/source mapping items will also be removed.`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "lead_distribution",
                           action: "delete",
                           id: r.id,
-                        }),
-                      })
+                        })
                       toast.success("Rule deleted successfully!")
                       setSelectedIds((prev) =>
                         prev.filter((x) => x !== String(r.id))
@@ -502,15 +488,11 @@ export default function LeadDistributionPage() {
                     title: `Delete ${selectedIds.length} Selected Rule(s)?`,
                     description: `This will permanently delete ${selectedIds.length} distribution rule(s) and their mappings.`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "lead_distribution",
                           action: "bulk_delete",
                           ids: selectedIds.map(Number),
-                        }),
-                      })
+                        })
                       toast.success("Selected rules deleted")
                       setSelectedIds([])
                       load()

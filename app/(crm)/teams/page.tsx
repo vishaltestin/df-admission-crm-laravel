@@ -1,5 +1,7 @@
 "use client"
 
+import { getUacAction, mutateUacAction } from "@/app/actions/uac"
+
 import * as React from "react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -56,8 +58,8 @@ export default function TeamsPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const r = await fetch("/api/uac?entity=teams")
-      const d = await r.json()
+      const r = await getUacAction("entity=teams")
+      const d = r
       setTeams(d.items || [])
       setUsers(d.users || [])
       setOrganizations(d.organizations || [])
@@ -88,16 +90,12 @@ export default function TeamsPage() {
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
-    const res = await fetch("/api/uac", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateUacAction({
         entity: "teams",
         action: editing ? "update" : "create",
         id: editing?.id,
         ...form,
-      }),
-    })
+      })
     if (!res.ok) {
       toast.error("Failed to save team")
       return
@@ -123,15 +121,11 @@ export default function TeamsPage() {
       title: `Delete ${selectedIds.length} Selected Team(s)?`,
       description: `Are you sure you want to permanently delete ${selectedIds.length} selected team(s)? This action cannot be undone.`,
       onConfirm: async () => {
-        const res = await fetch("/api/uac", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const res = await mutateUacAction({
             entity: "teams",
             action: "bulk_delete",
             ids: selectedIds,
-          }),
-        })
+          })
         if (res.ok) {
           toast.success(`${selectedIds.length} team(s) deleted`)
           setSelectedIds([])
@@ -306,15 +300,11 @@ export default function TeamsPage() {
                     title: "Delete Team?",
                     description: `Are you sure you want to permanently delete team "${t.name}"? This action cannot be undone.`,
                     onConfirm: async () => {
-                      const res = await fetch("/api/uac", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      const res = await mutateUacAction({
                           entity: "teams",
                           action: "delete",
                           id: t.id,
-                        }),
-                      })
+                        })
                       if (res.ok) {
                         toast.success("Team deleted")
                         load()

@@ -1,5 +1,7 @@
 "use client"
 
+import { getSettingsIntegrationsAction } from "@/app/actions/settings"
+
 import * as React from "react"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
 import { Card } from "@/components/ui/card"
@@ -15,8 +17,7 @@ export default function WebhookAndAuditLogsPage() {
   const [activityLogs, setActivityLogs] = React.useState<any[]>([])
 
   const load = React.useCallback(() => {
-    fetch("/api/settings-integrations?section=webhook_logs")
-      .then((r) => r.json())
+    getSettingsIntegrationsAction("section=webhook_logs")
       .then((d) => {
         setWebhookLogs(d.webhookLogs || [])
         setActivityLogs(d.activityLogs || [])

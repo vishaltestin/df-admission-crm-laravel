@@ -22,4 +22,7 @@ if [ "${TABLE_COUNT:-0}" -lt 80 ]; then
     mysql --default-character-set=utf8mb4 -u crm_user -pcrm_password df_crm < /home/user/prisma/df_crm_demo_data.sql
   fi
   npx tsx /home/user/prisma/ensure-demo-accounts.ts
+else
+  npx prisma migrate deploy --config prisma7.config.ts
 fi
+rm -rf /home/user/.npm

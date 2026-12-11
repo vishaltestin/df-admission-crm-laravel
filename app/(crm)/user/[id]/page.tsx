@@ -1,5 +1,7 @@
 "use client"
 
+import { getUacAction } from "@/app/actions/uac"
+
 import * as React from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
@@ -28,8 +30,7 @@ export default function UserProfileDetailPage() {
 
   React.useEffect(() => {
     setLoading(true)
-    fetch(`/api/uac?entity=user_detail&id=${params.id}`)
-      .then((r) => r.json())
+    getUacAction(`entity=user_detail&id=${params.id}`)
       .then((d) => setData(d))
       .finally(() => setLoading(false))
   }, [params.id])

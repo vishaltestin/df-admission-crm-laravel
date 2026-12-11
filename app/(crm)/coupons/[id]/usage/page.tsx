@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
@@ -17,8 +19,7 @@ export default function CouponUsageLogsPage() {
   const [usages, setUsages] = React.useState<any[]>([])
 
   React.useEffect(() => {
-    fetch("/api/crm-resources?resource=coupons")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=coupons")
       .then((d) => {
         const c = (d.items || []).find(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any

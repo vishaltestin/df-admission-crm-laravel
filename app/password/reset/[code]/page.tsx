@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
+import { resetPasswordAction } from "@/app/actions/auth"
 
 export default function ResetPasswordPage() {
   const params = useParams<{ code: string }>()
@@ -21,17 +22,11 @@ export default function ResetPasswordPage() {
       toast.error("Passwords do not match")
       return
     }
-    const res = await fetch("/api/auth/reset-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "reset",
-        code: params.code,
-        password,
-      }),
+    const out = await resetPasswordAction({
+      code: params.code,
+      password,
     })
-    const out = await res.json()
-    if (res.ok) {
+    if (out.ok) {
       toast.success("Password updated! Please sign in.")
       router.push("/login")
     } else {

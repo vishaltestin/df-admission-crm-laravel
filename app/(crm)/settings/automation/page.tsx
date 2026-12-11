@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { Plus, Trash2, Workflow, X } from "lucide-react"
@@ -132,17 +134,15 @@ export default function AutomationSettingsPage() {
 
   const loadCitiesForState = React.useCallback(async (stateId: string) => {
     if (!stateId) return
-    const res = await fetch(
-      `/api/crm-resources?resource=automation_cities&state_id=${encodeURIComponent(stateId)}`
-    )
-    const d = await res.json()
+    const res = await getCrmResourceAction(`resource=automation_cities&state_id=${encodeURIComponent(stateId)}`)
+    const d = res
     setCitiesByState((prev) => ({ ...prev, [stateId]: d.items || [] }))
   }, [])
 
   const load = React.useCallback(async () => {
     try {
-      const r = await fetch("/api/crm-resources?resource=automation_rules")
-      const d = await r.json()
+      const r = await getCrmResourceAction("resource=automation_rules")
+      const d = r
       setItems(d.items || [])
       setInstitutes(d.institutes || [])
       setPrograms(d.programs || [])
@@ -599,10 +599,7 @@ export default function AutomationSettingsPage() {
 
     setSaving(true)
     try {
-      const res = await fetch("/api/crm-resources", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const res = await mutateCrmResourceAction({
           resource: "automation_rules",
           action: editing ? "update" : "create",
           id: editing?.id,
@@ -612,9 +609,8 @@ export default function AutomationSettingsPage() {
           action_type: actionType,
           action_data: payloadActionData,
           is_active: isActive,
-        }),
-      })
-      const out = await res.json()
+        })
+      const out = res
       if (res.ok) {
         toast.success(
           editing ? "Automation rule updated!" : "Automation rule created!"
@@ -723,15 +719,11 @@ export default function AutomationSettingsPage() {
               <Switch
                 checked={Boolean(r.is_active)}
                 onCheckedChange={async () => {
-                  await fetch("/api/crm-resources", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
+                  await mutateCrmResourceAction({
                       resource: "automation_rules",
                       action: "toggle",
                       id: r.id,
-                    }),
-                  })
+                    })
                   toast.success("Automation status updated")
                   load()
                 }}
@@ -772,15 +764,11 @@ export default function AutomationSettingsPage() {
                     title: "Delete Automation Rule?",
                     description: `Are you sure you want to delete automation rule "${r.name}"?`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "automation_rules",
                           action: "delete",
                           id: r.id,
-                        }),
-                      })
+                        })
                       toast.success("Automation rule deleted")
                       setSelectedIds((prev) =>
                         prev.filter((x) => x !== String(r.id))
@@ -846,15 +834,11 @@ export default function AutomationSettingsPage() {
                     title: `Delete ${selectedIds.length} Automation Rule(s)?`,
                     description: `Permanently delete ${selectedIds.length} selected automation workflow(s)?`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "automation_rules",
                           action: "bulk_delete",
                           ids: selectedIds.map(Number),
-                        }),
-                      })
+                        })
                       toast.success("Selected automation rules deleted")
                       setSelectedIds([])
                       load()

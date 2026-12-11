@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
 import { Card } from "@/components/ui/card"
@@ -11,8 +13,7 @@ export default function VerifiedLeadsPage() {
   const [loading, setLoading] = React.useState(true)
 
   React.useEffect(() => {
-    fetch("/api/crm-resources?resource=raw_data&sub=verified")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=raw_data&sub=verified")
       .then((d) => setRows(d.items || []))
       .finally(() => setLoading(false))
   }, [])

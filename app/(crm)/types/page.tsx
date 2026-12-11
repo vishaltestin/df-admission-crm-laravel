@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -32,8 +34,7 @@ export default function LeadMediumTypesPage() {
   const [form, setForm] = React.useState({ name: "", status: "1" })
 
   const load = React.useCallback(() => {
-    fetch("/api/crm-resources?resource=types")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=types")
       .then((d) => setItems(d.items || []))
   }, [])
 
@@ -122,15 +123,11 @@ export default function LeadMediumTypesPage() {
                     title: "Delete Lead Medium?",
                     description: `Are you sure you want to delete medium "${t.name}"?`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "types",
                           action: "delete",
                           id: t.id,
-                        }),
-                      })
+                        })
                       toast.success("Medium deleted")
                       load()
                     },
@@ -168,15 +165,11 @@ export default function LeadMediumTypesPage() {
                       description: `Are you sure you want to permanently delete ${selected.length} selected lead medium(s)?`,
                       onConfirm: async () => {
                         for (const id of selected) {
-                          await fetch("/api/crm-resources", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
+                          await mutateCrmResourceAction({
                               resource: "types",
                               action: "delete",
                               id,
-                            }),
-                          })
+                            })
                         }
                         setSelected([])
                         toast.success("Selected mediums deleted")
@@ -219,16 +212,12 @@ export default function LeadMediumTypesPage() {
           <form
             onSubmit={async (e) => {
               e.preventDefault()
-              const res = await fetch("/api/crm-resources", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+              const res = await mutateCrmResourceAction({
                   resource: "types",
                   action: editing ? "update" : "create",
                   id: editing?.id,
                   ...form,
-                }),
-              })
+                })
               if (res.ok) {
                 toast.success(editing ? "Medium updated!" : "Medium created!")
                 setShowModal(false)

@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -51,8 +53,8 @@ export default function CoursesProductsPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const r = await fetch("/api/crm-resources?resource=courses")
-      const d = await r.json()
+      const r = await getCrmResourceAction("resource=courses")
+      const d = r
       setCourses(d.items || [])
       setPrograms(d.programs || [])
       setInstitutes(d.institutes || [])
@@ -97,16 +99,12 @@ export default function CoursesProductsPage() {
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateCrmResourceAction({
         resource: "courses",
         action: editing ? "update" : "create",
         id: editing?.id,
         ...form,
-      }),
-    })
+      })
     if (!res.ok) {
       toast.error("Failed to save course")
       return
@@ -123,15 +121,11 @@ export default function CoursesProductsPage() {
       title: `Delete ${selectedIds.length} Selected Course(s)?`,
       description: `Are you sure you want to permanently delete ${selectedIds.length} selected course(s) and their inventory records? This cannot be undone.`,
       onConfirm: async () => {
-        const res = await fetch("/api/crm-resources", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const res = await mutateCrmResourceAction({
             resource: "courses",
             action: "bulk_delete",
             ids: selectedIds,
-          }),
-        })
+          })
         if (res.ok) {
           toast.success(`${selectedIds.length} course(s) deleted`)
           setSelectedIds([])
@@ -305,15 +299,11 @@ export default function CoursesProductsPage() {
                     title: "Delete Course?",
                     description: `Are you sure you want to permanently delete "${c.name}" (SKU: ${c.sku})? This action cannot be undone.`,
                     onConfirm: async () => {
-                      const res = await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      const res = await mutateCrmResourceAction({
                           resource: "courses",
                           action: "delete",
                           id: c.id,
-                        }),
-                      })
+                        })
                       if (res.ok) {
                         toast.success("Course deleted")
                         load()

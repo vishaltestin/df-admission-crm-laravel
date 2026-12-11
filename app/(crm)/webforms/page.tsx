@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -30,8 +32,7 @@ export default function WebformsPage() {
   const [origin, setOrigin] = React.useState("")
 
   const load = React.useCallback(() => {
-    fetch("/api/crm-resources?resource=formdesk&sub=web_forms")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=formdesk&sub=web_forms")
       .then((d) => setForms(d.webforms || d.items || []))
       .finally(() => setLoading(false))
   }, [])
@@ -113,9 +114,11 @@ export default function WebformsPage() {
         id: "submit_count",
         header: "Submissions",
         cell: ({ row }) => (
-          <span className="font-mono font-semibold">
-            {row.original.submit_count ?? 0}
-          </span>
+          <Link href={`/webforms/${row.original.id}/submissions`}>
+            <Badge className="cursor-pointer bg-slate-900 font-mono text-[11px] text-white hover:bg-[#405189]">
+              {row.original.submit_count ?? 0}
+            </Badge>
+          </Link>
         ),
       },
       {
@@ -156,6 +159,15 @@ export default function WebformsPage() {
           return (
             <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
               <Button
+                asChild
+                size="xs"
+                className="bg-[#0ab39c] text-[11px] text-white hover:bg-[#099885]"
+              >
+                <Link href={`/webforms/${f.id}/submissions`}>
+                  Submissions ({f.submit_count ?? 0})
+                </Link>
+              </Button>
+              <Button
                 size="xs"
                 onClick={() => setEmbedForm(f)}
                 className="bg-[#299cdb] text-[11px] text-white hover:bg-[#2389c2]"
@@ -191,15 +203,11 @@ export default function WebformsPage() {
                     title: "Delete Web Form?",
                     description: `Are you sure you want to delete "${f.title}" (${f.form_id})? Embedded forms using this code will stop working.`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "web_forms",
                           action: "delete",
                           id: f.id,
-                        }),
-                      })
+                        })
                       toast.success("WebForm deleted")
                       load()
                     },
@@ -245,15 +253,11 @@ export default function WebformsPage() {
                       title: `Delete ${selectedIds.length} Web Form(s)?`,
                       description: `Are you sure you want to permanently delete ${selectedIds.length} selected web form(s)?`,
                       onConfirm: async () => {
-                        await fetch("/api/crm-resources", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
+                        await mutateCrmResourceAction({
                             resource: "web_forms",
                             action: "bulk_delete",
                             ids: selectedIds,
-                          }),
-                        })
+                          })
                         toast.success(
                           `Deleted ${selectedIds.length} web form(s)`
                         )

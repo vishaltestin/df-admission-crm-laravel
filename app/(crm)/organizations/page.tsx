@@ -1,5 +1,7 @@
 "use client"
 
+import { getUacAction, mutateUacAction } from "@/app/actions/uac"
+
 import * as React from "react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -58,8 +60,8 @@ export default function OrganizationsPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const r = await fetch("/api/uac?entity=organizations")
-      const d = await r.json()
+      const r = await getUacAction("entity=organizations")
+      const d = r
       setItems(d.items || [])
     } finally {
       setLoading(false)
@@ -93,16 +95,12 @@ export default function OrganizationsPage() {
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
-    const res = await fetch("/api/uac", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateUacAction({
         entity: "organizations",
         action: editing ? "update" : "create",
         id: editing?.id,
         ...form,
-      }),
-    })
+      })
     if (!res.ok) {
       toast.error("Failed to save organization")
       return
@@ -119,15 +117,11 @@ export default function OrganizationsPage() {
       title: `Delete ${selectedIds.length} Selected Organization(s)?`,
       description: `Are you sure you want to permanently delete ${selectedIds.length} selected organization(s)? This action cannot be undone.`,
       onConfirm: async () => {
-        const res = await fetch("/api/uac", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const res = await mutateUacAction({
             entity: "organizations",
             action: "bulk_delete",
             ids: selectedIds,
-          }),
-        })
+          })
         if (res.ok) {
           toast.success(`${selectedIds.length} organization(s) deleted`)
           setSelectedIds([])
@@ -281,15 +275,11 @@ export default function OrganizationsPage() {
                     title: "Delete Organization?",
                     description: `Are you sure you want to permanently delete organization "${o.name}"? This action cannot be undone.`,
                     onConfirm: async () => {
-                      const res = await fetch("/api/uac", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      const res = await mutateUacAction({
                           entity: "organizations",
                           action: "delete",
                           id: o.id,
-                        }),
-                      })
+                        })
                       if (res.ok) {
                         toast.success("Organization deleted")
                         load()

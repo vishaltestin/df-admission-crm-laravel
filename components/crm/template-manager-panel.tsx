@@ -23,6 +23,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { FormSelect } from "@/components/ui/form-select"
+import {
+  getCrmResourceAction,
+  mutateCrmResourceAction,
+} from "@/app/actions/crm-resources"
 
 const VARIABLES = [
   { token: "{lead_id}", label: "Lead ID" },
@@ -126,8 +130,7 @@ export function TemplateManagerPanel({
 
   const load = React.useCallback(async () => {
     try {
-      const res = await fetch(`/api/crm-resources?resource=${resource}`)
-      const d = await res.json()
+      const d = await getCrmResourceAction({ resource })
       setItems(d.items || [])
       setOrgs(d.organizations || [])
     } catch {
@@ -335,14 +338,10 @@ export function TemplateManagerPanel({
                   description: `Are you sure you want to permanently delete template "${tplLabel}"? This action cannot be undone.`,
                   confirmLabel: "Yes, Delete Template",
                   onConfirm: async () => {
-                    const res = await fetch("/api/crm-resources", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        resource,
-                        action: "delete",
-                        id: t.id,
-                      }),
+                    const res = await mutateCrmResourceAction({
+                      resource,
+                      action: "delete",
+                      id: t.id,
                     })
                     if (res.ok) {
                       setSelected((prev) =>
@@ -405,14 +404,10 @@ export function TemplateManagerPanel({
                         description: `Are you sure you want to permanently delete ${selected.length} selected template(s)? This action cannot be undone.`,
                         confirmLabel: `Yes, Delete (${selected.length})`,
                         onConfirm: async () => {
-                          const res = await fetch("/api/crm-resources", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                              resource,
-                              action: "bulk_delete",
-                              ids: selected,
-                            }),
+                          const res = await mutateCrmResourceAction({
+                            resource,
+                            action: "bulk_delete",
+                            ids: selected,
                           })
                           if (res.ok) {
                             setSelected([])
@@ -490,24 +485,20 @@ export function TemplateManagerPanel({
                   (tok) =>
                     form.content.includes(tok) || form.subject.includes(tok)
                 )
-                const res = await fetch("/api/crm-resources", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    resource,
-                    action: editing ? "update" : "create",
-                    id: editing?.id,
-                    title: form.name,
-                    name: form.name,
-                    category: form.category,
-                    subject: form.subject,
-                    message: form.content,
-                    content: form.content,
-                    send_by: form.send_by,
-                    organization_id: form.organization_id,
-                    status: form.status,
-                    variables_json: usedVars,
-                  }),
+                const res = await mutateCrmResourceAction({
+                  resource,
+                  action: editing ? "update" : "create",
+                  id: editing?.id,
+                  title: form.name,
+                  name: form.name,
+                  category: form.category,
+                  subject: form.subject,
+                  message: form.content,
+                  content: form.content,
+                  send_by: form.send_by,
+                  organization_id: form.organization_id,
+                  status: form.status,
+                  variables_json: usedVars,
                 })
                 if (res.ok) {
                   toast.success(

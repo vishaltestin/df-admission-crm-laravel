@@ -8,13 +8,9 @@ const PUBLIC_PREFIXES = [
   "/webform",
   "/application_form_show",
   "/api/auth",
-  "/api/public-lp",
-  "/api/public-webform",
-  "/api/public-application",
   "/api/webhook",
   "/api/leads/add",
   "/api/leads/store",
-  "/api/otp",
 ]
 
 function hasSessionCookie(request: NextRequest): boolean {
@@ -29,7 +25,7 @@ function hasSessionCookie(request: NextRequest): boolean {
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
-  // Allow all API routes to return their own JSON 401/200 responses directly
+  // Allow external webhook / auth / public lead capture API routes directly
   if (pathname.startsWith("/api/")) {
     return NextResponse.next()
   }
@@ -39,11 +35,12 @@ export function proxy(request: NextRequest) {
   )
   const isAuthenticated = hasSessionCookie(request)
 
-  if (pathname === "/login" && isAuthenticated) {
+  if (pathname === "/login" && isAuthenticated && request.method === "GET") {
     return NextResponse.redirect(new URL("/dashboard", request.url))
   }
 
   if (!isPublic && !isAuthenticated) {
+    // Allow Server Action POSTs only if authenticated or on public prefixes
     const loginUrl = new URL("/login", request.url)
     if (pathname !== "/") {
       loginUrl.searchParams.set("callbackUrl", pathname)
@@ -55,7 +52,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff|woff2|ttf)$).*)",
-  ],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)"],
 }

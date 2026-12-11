@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -58,8 +60,8 @@ export default function CouponsPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const r = await fetch("/api/crm-resources?resource=coupons")
-      const d = await r.json()
+      const r = await getCrmResourceAction("resource=coupons")
+      const d = r
       setCoupons(d.items || [])
     } finally {
       setLoading(false)
@@ -217,15 +219,11 @@ export default function CouponsPage() {
                       c.code || c.name
                     }"? This action cannot be undone.`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "coupons",
                           action: "delete",
                           id: c.id,
-                        }),
-                      })
+                        })
                       toast.success("Coupon deleted")
                       load()
                     },
@@ -245,16 +243,12 @@ export default function CouponsPage() {
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateCrmResourceAction({
         resource: "coupons",
         action: editing ? "update" : "create",
         id: editing?.id,
         ...form,
-      }),
-    })
+      })
     if (!res.ok) {
       toast.error("Failed to save coupon")
       return

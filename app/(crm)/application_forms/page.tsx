@@ -1,7 +1,10 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
+import { useForm, Controller } from "react-hook-form"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
 import { useConfirmDelete } from "@/components/ui/confirm-delete-dialog"
@@ -23,6 +26,90 @@ import {
 } from "@/components/ui/dialog"
 import { FormSelect } from "@/components/ui/form-select"
 
+interface AppFormValues {
+  title: string
+  description: string
+  fees: string
+  tax: string
+  gateway: string
+  form_name: string
+  status: string
+  default_country: string
+  allowed_countries: string[]
+  allowed_states: string[]
+  allowed_institutes: string[]
+  allowed_programs: string[]
+}
+
+function parseCountriesConfig(raw: unknown): {
+  countries: string[]
+  states: string[]
+  default_country: string
+} {
+  try {
+    const parsed =
+      typeof raw === "string" ? JSON.parse(raw || "[]") : raw || []
+    if (Array.isArray(parsed)) {
+      const list = parsed.map(String).filter(Boolean)
+      return {
+        countries: list.length > 0 ? list : ["80"],
+        states: [],
+        default_country: list.includes("80") ? "80" : list[0] || "80",
+      }
+    }
+    if (parsed && typeof parsed === "object") {
+      const obj = parsed as Record<string, unknown>
+      const countries = Array.isArray(obj.countries)
+        ? obj.countries.map(String).filter(Boolean)
+        : ["80"]
+      const states = Array.isArray(obj.states)
+        ? obj.states.map(String).filter(Boolean)
+        : []
+      const default_country = String(
+        obj.default_country || (countries.includes("80") ? "80" : countries[0] || "80")
+      )
+      return {
+        countries: countries.length > 0 ? countries : ["80"],
+        states,
+        default_country,
+      }
+    }
+  } catch {
+    // ignore malformed json
+  }
+  return { countries: ["80"], states: [], default_country: "80" }
+}
+
+function parseInstitutesConfig(raw: unknown): {
+  institutes: string[]
+  programs: string[]
+} {
+  try {
+    const parsed =
+      typeof raw === "string" ? JSON.parse(raw || "[]") : raw || []
+    if (Array.isArray(parsed)) {
+      return {
+        institutes: parsed.map(String).filter(Boolean),
+        programs: [],
+      }
+    }
+    if (parsed && typeof parsed === "object") {
+      const obj = parsed as Record<string, unknown>
+      return {
+        institutes: Array.isArray(obj.institutes)
+          ? obj.institutes.map(String).filter(Boolean)
+          : [],
+        programs: Array.isArray(obj.programs)
+          ? obj.programs.map(String).filter(Boolean)
+          : [],
+      }
+    }
+  } catch {
+    // ignore malformed json
+  }
+  return { institutes: [], programs: [] }
+}
+
 export default function ApplicationFormsPage() {
   const { confirmDelete, DeleteDialog } = useConfirmDelete()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -30,33 +117,56 @@ export default function ApplicationFormsPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [institutes, setInstitutes] = React.useState<any[]>([])
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [programs, setPrograms] = React.useState<any[]>([])
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [countries, setCountries] = React.useState<any[]>([])
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [states, setStates] = React.useState<any[]>([])
   const [loading, setLoading] = React.useState(true)
   const [selectedIds, setSelectedIds] = React.useState<string[]>([])
   const [showModal, setShowModal] = React.useState(false)
   const [countrySearch, setCountrySearch] = React.useState("")
+  const [stateSearch, setStateSearch] = React.useState("")
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [editing, setEditing] = React.useState<any>(null)
 
-  const [form, setForm] = React.useState({
-    title: "",
-    description: "",
-    fees: "1000",
-    tax: "18",
-    gateway: "razorpay",
-    form_name: "form1",
-    status: "1",
-    allowed_countries: ["80"] as string[],
-    allowed_institutes: [] as string[],
+  const formMethods = useForm<AppFormValues>({
+    defaultValues: {
+      title: "",
+      description: "",
+      fees: "1000",
+      tax: "18",
+      gateway: "razorpay",
+      form_name: "form1",
+      status: "1",
+      default_country: "80",
+      allowed_countries: ["80"],
+      allowed_states: [],
+      allowed_institutes: [],
+      allowed_programs: [],
+    },
   })
 
+  const { register, control, watch, setValue, reset, handleSubmit } =
+    formMethods
+
+  const watchedFees = watch("fees")
+  const watchedTax = watch("tax")
+  const watchedGateway = watch("gateway")
+  const watchedCountries = watch("allowed_countries")
+  const watchedStates = watch("allowed_states")
+  const watchedInstitutes = watch("allowed_institutes")
+  const watchedPrograms = watch("allowed_programs")
+  const watchedDefaultCountry = watch("default_country")
+
   const load = React.useCallback(() => {
-    fetch("/api/crm-resources?resource=formdesk&sub=application_forms")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=formdesk&sub=application_forms")
       .then((d) => {
         setForms(d.appForms || d.items || [])
         setInstitutes(d.institutes || [])
+        setPrograms(d.programs || [])
         setCountries(d.countries || [])
+        setStates(d.states || [])
       })
       .finally(() => setLoading(false))
   }, [])
@@ -65,8 +175,8 @@ export default function ApplicationFormsPage() {
     load()
   }, [load])
 
-  const feesNum = Number(form.fees || 0)
-  const taxPct = Number(form.tax || 0)
+  const feesNum = Number(watchedFees || 0)
+  const taxPct = Number(watchedTax || 0)
   const taxAmt = +((feesNum * taxPct) / 100).toFixed(2)
   const totalAmt = +(feesNum + taxAmt).toFixed(2)
 
@@ -87,27 +197,12 @@ export default function ApplicationFormsPage() {
   }
 
   function openEditModal(f: Record<string, unknown>) {
-    let ac: string[] = []
-    let ai: string[] = []
-    try {
-      const rawAc = f.allowed_countries
-      ac = Array.isArray(rawAc)
-        ? rawAc.map(String)
-        : JSON.parse(String(rawAc || "[]")).map(String)
-    } catch {
-      ac = ["80"]
-    }
-    try {
-      const rawAi = f.allowed_institutes
-      ai = Array.isArray(rawAi)
-        ? rawAi.map(String)
-        : JSON.parse(String(rawAi || "[]")).map(String)
-    } catch {
-      ai = []
-    }
+    const cc = parseCountriesConfig(f.allowed_countries)
+    const ic = parseInstitutesConfig(f.allowed_institutes)
     setEditing(f)
     setCountrySearch("")
-    setForm({
+    setStateSearch("")
+    reset({
       title: String(f.title || ""),
       description: String(f.description || ""),
       fees: String(Number(f.fees ?? 0)),
@@ -118,8 +213,11 @@ export default function ApplicationFormsPage() {
         f.status === "inactive" || f.status === "0" || f.status === 0
           ? "0"
           : "1",
-      allowed_countries: ac.length > 0 ? ac : ["80"],
-      allowed_institutes: ai,
+      default_country: cc.default_country || "80",
+      allowed_countries: cc.countries,
+      allowed_states: cc.states,
+      allowed_institutes: ic.institutes,
+      allowed_programs: ic.programs,
     })
     setShowModal(true)
   }
@@ -127,11 +225,111 @@ export default function ApplicationFormsPage() {
   const filteredCountries = React.useMemo(() => {
     const q = countrySearch.trim().toLowerCase()
     if (!q) return countries
-    return countries.filter((c) => String(c.name || "").toLowerCase().includes(q))
+    return countries.filter((c) =>
+      String(c.name || "")
+        .toLowerCase()
+        .includes(q)
+    )
   }, [countries, countrySearch])
 
-  // Exact columns from df-laravel-crm resources/views/FrontEnd/application/index.blade.php:
-  // [Checkbox] | Title | Unique Code | Fees / Total | Status | Total Submissions | Actions
+  const availableStatesForAllowedCountries = React.useMemo(() => {
+    const selectedCountrySet = new Set(watchedCountries || [])
+    return states.filter((s) => selectedCountrySet.has(String(s.country_id)))
+  }, [states, watchedCountries])
+
+  const filteredStates = React.useMemo(() => {
+    const q = stateSearch.trim().toLowerCase()
+    if (!q) return availableStatesForAllowedCountries
+    return availableStatesForAllowedCountries.filter((s) =>
+      String(s.name || "")
+        .toLowerCase()
+        .includes(q)
+    )
+  }, [availableStatesForAllowedCountries, stateSearch])
+
+  const availableProgramsForAllowedInstitutes = React.useMemo(() => {
+    if (!watchedInstitutes || watchedInstitutes.length === 0) return programs
+    const instSet = new Set(watchedInstitutes)
+    const filtered = programs.filter(
+      (p) => !p.institute_id || instSet.has(String(p.institute_id))
+    )
+    return filtered.length > 0 ? filtered : programs
+  }, [programs, watchedInstitutes])
+
+  const allowedCountryOptions = React.useMemo(() => {
+    const set = new Set(watchedCountries || [])
+    const matched = countries.filter((c) => set.has(String(c.id)))
+    return matched.length > 0 ? matched : countries
+  }, [countries, watchedCountries])
+
+  async function onSubmit(values: AppFormValues) {
+    if (values.allowed_countries.length === 0) {
+      toast.warning("Select at least one Allowed Country")
+      return
+    }
+    if (values.allowed_institutes.length === 0 && institutes.length > 0) {
+      toast.warning("Select at least one Allowed Institute")
+      return
+    }
+
+    const validStateIds = new Set(
+      availableStatesForAllowedCountries.map((s) => String(s.id))
+    )
+    const cleanedStates = values.allowed_states.filter((sid) =>
+      validStateIds.has(sid)
+    )
+
+    const countriesPayload =
+      cleanedStates.length === 0 &&
+      values.default_country === (values.allowed_countries[0] || "80")
+        ? values.allowed_countries
+        : {
+            countries: values.allowed_countries,
+            states: cleanedStates,
+            default_country:
+              values.allowed_countries.includes(values.default_country)
+                ? values.default_country
+                : values.allowed_countries[0] || "80",
+          }
+
+    const institutesPayload =
+      values.allowed_programs.length === 0
+        ? values.allowed_institutes
+        : {
+            institutes: values.allowed_institutes,
+            programs: values.allowed_programs,
+          }
+
+    const fNum = Number(values.fees || 0)
+    const tPct = Number(values.tax || 0)
+    const tot = +(fNum + (fNum * tPct) / 100).toFixed(2)
+
+    const res = await mutateCrmResourceAction({
+        resource: "application_forms",
+        action: editing ? "update" : "create",
+        id: editing?.id,
+        title: values.title,
+        description: values.description,
+        fees: fNum,
+        tax: tPct,
+        total_amount: tot,
+        gateway: values.gateway,
+        form_name: values.form_name,
+        status: values.status,
+        allowed_countries: countriesPayload,
+        allowed_institutes: institutesPayload,
+      })
+    if (res.ok) {
+      toast.success(
+        editing ? "Form Updated Successfully" : "Form Created Successfully"
+      )
+      setShowModal(false)
+      load()
+    } else {
+      toast.error("Failed to save application form")
+    }
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const columns = React.useMemo<ColumnDef<any>[]>(
     () => [
@@ -161,6 +359,8 @@ export default function ApplicationFormsPage() {
         header: "Title",
         cell: ({ row }) => {
           const f = row.original
+          const cc = parseCountriesConfig(f.allowed_countries)
+          const ic = parseInstitutesConfig(f.allowed_institutes)
           return (
             <div>
               <div className="font-semibold">{f.title}</div>
@@ -168,12 +368,29 @@ export default function ApplicationFormsPage() {
                 <div className="max-w-xs truncate text-[10px] text-muted-foreground">
                   {f.description}
                 </div>
-              ) : (
-                <div className="text-[10px] text-muted-foreground">
-                  Template: <code>{f.form_name || "form1"}</code> • Gateway:{" "}
-                  <span className="uppercase">{f.gateway || "razorpay"}</span>
-                </div>
-              )}
+              ) : null}
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                <span>
+                  Template: <code>{f.form_name || "form1"}</code>
+                </span>
+                <span>•</span>
+                <span>
+                  Countries: <strong>{cc.countries.length}</strong>
+                </span>
+                {cc.states.length > 0 && (
+                  <>
+                    <span>•</span>
+                    <span>
+                      States: <strong>{cc.states.length}</strong>
+                    </span>
+                  </>
+                )}
+                <span>•</span>
+                <span>
+                  Institutes:{" "}
+                  <strong>{ic.institutes.length || "All"}</strong>
+                </span>
+              </div>
             </div>
           )
         },
@@ -235,9 +452,11 @@ export default function ApplicationFormsPage() {
         id: "responses_count",
         header: "Total Submissions",
         cell: ({ row }) => (
-          <Badge className="bg-slate-900 font-mono text-[11px] text-white">
-            {row.original.responses_count ?? 0}
-          </Badge>
+          <Link href={`/application_form_submissions/${row.original.id}`}>
+            <Badge className="cursor-pointer bg-slate-900 font-mono text-[11px] text-white hover:bg-[#405189]">
+              {row.original.responses_count ?? 0}
+            </Badge>
+          </Link>
         ),
       },
       {
@@ -268,15 +487,28 @@ export default function ApplicationFormsPage() {
                 asChild
                 size="xs"
                 variant="outline"
-                title="Open Public Application Portal"
+                title="Open Public Application Portal (New Student)"
                 className="text-[11px]"
               >
                 <Link
-                  href={`/application_form_show/${f.unique_code}/1`}
+                  href={`/application_form_show/${f.unique_code}/0`}
                   target="_blank"
                 >
                   Portal ↗
                 </Link>
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                title="Copy Public Portal Link"
+                onClick={() => {
+                  const url = `${window.location.origin}/application_form_show/${f.unique_code}/0`
+                  navigator.clipboard.writeText(url)
+                  toast.success("Public portal link copied to clipboard!")
+                }}
+                className="text-[11px]"
+              >
+                <i className="ri-links-line" />
               </Button>
               <Button
                 size="xs"
@@ -286,15 +518,11 @@ export default function ApplicationFormsPage() {
                     title: "Delete Application Form?",
                     description: `Are you sure you want to delete "${f.title}" (${f.unique_code})? All ${f.responses_count ?? 0} linked submission response(s) will also be removed.`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "application_forms",
                           action: "delete",
                           id: f.id,
-                        }),
-                      })
+                        })
                       toast.success("Application form deleted")
                       load()
                     },
@@ -322,7 +550,7 @@ export default function ApplicationFormsPage() {
           columns={columns}
           data={forms}
           loading={loading}
-          searchPlaceholder="Search for..."
+          searchPlaceholder="Search application forms..."
           toolbarRight={
             <div className="flex items-center gap-2">
               {selectedIds.length > 0 && (
@@ -334,15 +562,11 @@ export default function ApplicationFormsPage() {
                       title: `Delete ${selectedIds.length} Application Form(s)?`,
                       description: `Are you sure you want to permanently delete ${selectedIds.length} selected application form(s)?`,
                       onConfirm: async () => {
-                        await fetch("/api/crm-resources", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
+                        await mutateCrmResourceAction({
                             resource: "application_forms",
                             action: "bulk_delete",
                             ids: selectedIds,
-                          }),
-                        })
+                          })
                         toast.success(
                           `Deleted ${selectedIds.length} application form(s)`
                         )
@@ -362,7 +586,8 @@ export default function ApplicationFormsPage() {
                 onClick={() => {
                   setEditing(null)
                   setCountrySearch("")
-                  setForm({
+                  setStateSearch("")
+                  reset({
                     title: "",
                     description: "",
                     fees: "1000",
@@ -370,8 +595,11 @@ export default function ApplicationFormsPage() {
                     gateway: "razorpay",
                     form_name: "form1",
                     status: "1",
+                    default_country: "80",
                     allowed_countries: ["80"],
+                    allowed_states: [],
                     allowed_institutes: institutes.map((i) => String(i.id)),
+                    allowed_programs: [],
                   })
                   setShowModal(true)
                 }}
@@ -384,9 +612,9 @@ export default function ApplicationFormsPage() {
         />
       </Card>
 
-      {/* FULL CREATE / EDIT APPLICATION FORM DIALOG (1:1 WITH application/create.blade.php & edit.blade.php) */}
+      {/* FULL CREATE / EDIT APPLICATION FORM DIALOG */}
       <Dialog open={showModal} onOpenChange={setShowModal}>
-        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden p-0 text-xs sm:max-w-2xl">
+        <DialogContent className="flex max-h-[92vh] flex-col overflow-hidden p-0 text-xs sm:max-w-3xl">
           <DialogHeader className="border-b border-border px-5 py-3.5">
             <DialogTitle className="text-sm font-bold">
               {editing
@@ -394,136 +622,146 @@ export default function ApplicationFormsPage() {
                 : "Create Application Form"}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Configure form details, allowed countries &amp; institutes, fee + tax calculation, payment gateway, and template.
+              Configure form details, default &amp; allowed Countries, cascading States, Institutes &amp; Programmes, fee + tax calculation, and payment gateway.
             </DialogDescription>
           </DialogHeader>
 
           <form
-            onSubmit={async (e) => {
-              e.preventDefault()
-              if (form.allowed_countries.length === 0) {
-                toast.warning("Select at least one Allowed Country")
-                return
-              }
-              if (form.allowed_institutes.length === 0 && institutes.length > 0) {
-                toast.warning("Select at least one Allowed Institute")
-                return
-              }
-              const res = await fetch("/api/crm-resources", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  resource: "application_forms",
-                  action: editing ? "update" : "create",
-                  id: editing?.id,
-                  title: form.title,
-                  description: form.description,
-                  fees: feesNum,
-                  tax: taxPct,
-                  total_amount: totalAmt,
-                  gateway: form.gateway,
-                  form_name: form.form_name,
-                  status: form.status,
-                  allowed_countries: form.allowed_countries,
-                  allowed_institutes: form.allowed_institutes,
-                }),
-              })
-              if (res.ok) {
-                toast.success(
-                  editing
-                    ? "Form Updated Successfully"
-                    : "Form Created Successfully"
-                )
-                setShowModal(false)
-                load()
-              } else {
-                toast.error("Failed to save application form")
-              }
-            }}
+            onSubmit={handleSubmit(onSubmit)}
             className="flex flex-1 flex-col overflow-hidden"
           >
             <div className="flex-1 space-y-4 overflow-y-auto p-5">
-              {/* Title & Description */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {/* Title, Template & Status */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <div className="sm:col-span-2">
                   <Label className="mb-1 block text-xs font-semibold">
                     Form Title *
                   </Label>
                   <Input
                     required
-                    value={form.title}
-                    onChange={(e) =>
-                      setForm({ ...form, title: e.target.value })
-                    }
+                    {...register("title", { required: true })}
                     placeholder="e.g. Admission Application Form 2026-27"
                     className="h-9 text-xs"
                   />
                 </div>
                 <div>
                   <Label className="mb-1 block text-xs font-semibold">
+                    Form Template *
+                  </Label>
+                  <Controller
+                    control={control}
+                    name="form_name"
+                    render={({ field }) => (
+                      <FormSelect
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        className="h-9 w-full text-xs"
+                      >
+                        <option value="form1">form1 — Standard Admission</option>
+                        <option value="form2">form2 — PG / Executive</option>
+                        <option value="form3">form3 — International Intake</option>
+                      </FormSelect>
+                    )}
+                  />
+                </div>
+                <div>
+                  <Label className="mb-1 block text-xs font-semibold">
                     Status
                   </Label>
-                  <FormSelect
-                    value={form.status}
-                    onChange={(e) =>
-                      setForm({ ...form, status: e.target.value })
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                  >
-                    <option value="1">Active</option>
-                    <option value="0">Deactive</option>
-                  </FormSelect>
+                  <Controller
+                    control={control}
+                    name="status"
+                    render={({ field }) => (
+                      <FormSelect
+                        value={field.value}
+                        onValueChange={field.onChange}
+                        className="h-9 w-full text-xs"
+                      >
+                        <option value="1">Active</option>
+                        <option value="0">Deactive</option>
+                      </FormSelect>
+                    )}
+                  />
                 </div>
               </div>
 
               <div>
                 <Label className="mb-1 block text-xs font-semibold">
-                  Description
+                  Description / Portal Instructions
                 </Label>
                 <Textarea
                   rows={2}
-                  value={form.description}
-                  onChange={(e) =>
-                    setForm({ ...form, description: e.target.value })
-                  }
+                  {...register("description")}
                   placeholder="Instructions or subtitle shown on the student application portal..."
                   className="text-xs"
                 />
               </div>
 
+              {/* LOCATION & ACADEMIC CONFIGURATION */}
               <div className="border-t border-border pt-3">
-                <h5 className="mb-2.5 text-xs font-bold uppercase tracking-wide text-[#405189]">
-                  Form Configuration
-                </h5>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h5 className="text-xs font-bold uppercase tracking-wide text-[#405189]">
+                    Location &amp; Academic Eligibility Selects
+                  </h5>
+                  <div className="flex items-center gap-2">
+                    <Label className="text-[11px] font-semibold text-muted-foreground">
+                      Default Portal Country:
+                    </Label>
+                    <FormSelect
+                      value={watchedDefaultCountry || "80"}
+                      onValueChange={(val) => {
+                        setValue("default_country", val, { shouldDirty: true })
+                        if (!watchedCountries.includes(val)) {
+                          setValue(
+                            "allowed_countries",
+                            [...watchedCountries, val],
+                            { shouldDirty: true }
+                          )
+                        }
+                      }}
+                      className="h-8 w-48 text-xs"
+                    >
+                      {allowedCountryOptions.map((c) => (
+                        <option key={c.id} value={String(c.id)}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </FormSelect>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {/* Allowed Countries */}
                   <div>
                     <div className="mb-1 flex items-center justify-between">
                       <Label className="text-xs font-semibold">
-                        Allowed Countries * ({form.allowed_countries.length})
+                        Allowed Countries * ({watchedCountries.length})
                       </Label>
                       <div className="flex gap-1.5 text-[10px]">
                         <button
                           type="button"
                           onClick={() =>
-                            setForm({
-                              ...form,
-                              allowed_countries: countries.map((c) =>
-                                String(c.id)
-                              ),
-                            })
+                            setValue(
+                              "allowed_countries",
+                              countries.map((c) => String(c.id)),
+                              { shouldDirty: true }
+                            )
                           }
                           className="text-[#405189] hover:underline"
                         >
-                          Select All
+                          Select All ({countries.length})
                         </button>
                         <span>·</span>
                         <button
                           type="button"
-                          onClick={() =>
-                            setForm({ ...form, allowed_countries: ["80"] })
-                          }
+                          onClick={() => {
+                            setValue("allowed_countries", ["80"], {
+                              shouldDirty: true,
+                            })
+                            setValue("default_country", "80", {
+                              shouldDirty: true,
+                            })
+                          }}
                           className="text-muted-foreground hover:underline"
                         >
                           India Only
@@ -533,7 +771,7 @@ export default function ApplicationFormsPage() {
                     <Input
                       value={countrySearch}
                       onChange={(e) => setCountrySearch(e.target.value)}
-                      placeholder="Filter countries..."
+                      placeholder="Search countries (e.g. India, Nepal, UAE)..."
                       className="mb-1.5 h-7 text-xs"
                     />
                     <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-md border border-input p-2.5">
@@ -545,15 +783,13 @@ export default function ApplicationFormsPage() {
                             className="flex cursor-pointer items-center gap-2 text-xs"
                           >
                             <Checkbox
-                              checked={form.allowed_countries.includes(cid)}
+                              checked={watchedCountries.includes(cid)}
                               onCheckedChange={() =>
-                                setForm({
-                                  ...form,
-                                  allowed_countries: toggleArr(
-                                    form.allowed_countries,
-                                    cid
-                                  ),
-                                })
+                                setValue(
+                                  "allowed_countries",
+                                  toggleArr(watchedCountries, cid),
+                                  { shouldDirty: true }
+                                )
                               }
                             />
                             <span>{c.name}</span>
@@ -562,26 +798,34 @@ export default function ApplicationFormsPage() {
                       })}
                     </div>
                     <p className="mt-1 text-[10px] text-muted-foreground">
-                      Only selected countries will be available when filling the form.
+                      Selected countries populate the Country dropdown on the student portal.
                     </p>
                   </div>
 
-                  {/* Allowed Institutes */}
+                  {/* Cascading Allowed States */}
                   <div>
                     <div className="mb-1 flex items-center justify-between">
                       <Label className="text-xs font-semibold">
-                        Allowed Institutes * ({form.allowed_institutes.length})
+                        Allowed States{" "}
+                        <span className="font-normal text-muted-foreground">
+                          (
+                          {watchedStates.length === 0
+                            ? `All ${availableStatesForAllowedCountries.length} States`
+                            : `${watchedStates.length} Selected`}
+                          )
+                        </span>
                       </Label>
                       <div className="flex gap-1.5 text-[10px]">
                         <button
                           type="button"
                           onClick={() =>
-                            setForm({
-                              ...form,
-                              allowed_institutes: institutes.map((i) =>
-                                String(i.id)
+                            setValue(
+                              "allowed_states",
+                              availableStatesForAllowedCountries.map((s) =>
+                                String(s.id)
                               ),
-                            })
+                              { shouldDirty: true }
+                            )
                           }
                           className="text-[#405189] hover:underline"
                         >
@@ -591,7 +835,83 @@ export default function ApplicationFormsPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            setForm({ ...form, allowed_institutes: [] })
+                            setValue("allowed_states", [], {
+                              shouldDirty: true,
+                            })
+                          }
+                          className="text-muted-foreground hover:underline"
+                        >
+                          Allow All
+                        </button>
+                      </div>
+                    </div>
+                    <Input
+                      value={stateSearch}
+                      onChange={(e) => setStateSearch(e.target.value)}
+                      placeholder="Search states (e.g. Delhi, Maharashtra, Uttar Pradesh)..."
+                      className="mb-1.5 h-7 text-xs"
+                    />
+                    <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-md border border-input p-2.5">
+                      {filteredStates.length === 0 ? (
+                        <div className="py-4 text-center text-[11px] text-muted-foreground">
+                          Select a country with states (e.g. India) to filter states.
+                        </div>
+                      ) : (
+                        filteredStates.map((st) => {
+                          const sid = String(st.id)
+                          return (
+                            <label
+                              key={sid}
+                              className="flex cursor-pointer items-center gap-2 text-xs"
+                            >
+                              <Checkbox
+                                checked={watchedStates.includes(sid)}
+                                onCheckedChange={() =>
+                                  setValue(
+                                    "allowed_states",
+                                    toggleArr(watchedStates, sid),
+                                    { shouldDirty: true }
+                                  )
+                                }
+                              />
+                              <span>{st.name}</span>
+                            </label>
+                          )
+                        })
+                      )}
+                    </div>
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      Leave unchecked to allow all states of the selected countries, or restrict to specific states.
+                    </p>
+                  </div>
+
+                  {/* Allowed Institutes */}
+                  <div>
+                    <div className="mb-1 flex items-center justify-between">
+                      <Label className="text-xs font-semibold">
+                        Allowed Institutes * ({watchedInstitutes.length})
+                      </Label>
+                      <div className="flex gap-1.5 text-[10px]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setValue(
+                              "allowed_institutes",
+                              institutes.map((i) => String(i.id)),
+                              { shouldDirty: true }
+                            )
+                          }
+                          className="text-[#405189] hover:underline"
+                        >
+                          Select All
+                        </button>
+                        <span>·</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setValue("allowed_institutes", [], {
+                              shouldDirty: true,
+                            })
                           }
                           className="text-muted-foreground hover:underline"
                         >
@@ -599,7 +919,7 @@ export default function ApplicationFormsPage() {
                         </button>
                       </div>
                     </div>
-                    <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-md border border-input p-2.5">
+                    <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-md border border-input p-2.5">
                       {institutes.map((inst) => {
                         const sid = String(inst.id)
                         return (
@@ -608,15 +928,13 @@ export default function ApplicationFormsPage() {
                             className="flex cursor-pointer items-center gap-2 text-xs"
                           >
                             <Checkbox
-                              checked={form.allowed_institutes.includes(sid)}
+                              checked={watchedInstitutes.includes(sid)}
                               onCheckedChange={() =>
-                                setForm({
-                                  ...form,
-                                  allowed_institutes: toggleArr(
-                                    form.allowed_institutes,
-                                    sid
-                                  ),
-                                })
+                                setValue(
+                                  "allowed_institutes",
+                                  toggleArr(watchedInstitutes, sid),
+                                  { shouldDirty: true }
+                                )
                               }
                             />
                             <span>{inst.name}</span>
@@ -625,7 +943,78 @@ export default function ApplicationFormsPage() {
                       })}
                     </div>
                     <p className="mt-1 text-[10px] text-muted-foreground">
-                      Programs &amp; courses of selected institutes will be displayed.
+                      Students choose from selected institutes when applying.
+                    </p>
+                  </div>
+
+                  {/* Allowed Programmes */}
+                  <div>
+                    <div className="mb-1 flex items-center justify-between">
+                      <Label className="text-xs font-semibold">
+                        Allowed Programmes{" "}
+                        <span className="font-normal text-muted-foreground">
+                          (
+                          {watchedPrograms.length === 0
+                            ? `All ${availableProgramsForAllowedInstitutes.length} Programmes`
+                            : `${watchedPrograms.length} Selected`}
+                          )
+                        </span>
+                      </Label>
+                      <div className="flex gap-1.5 text-[10px]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setValue(
+                              "allowed_programs",
+                              availableProgramsForAllowedInstitutes.map((p) =>
+                                String(p.id)
+                              ),
+                              { shouldDirty: true }
+                            )
+                          }
+                          className="text-[#405189] hover:underline"
+                        >
+                          Select All
+                        </button>
+                        <span>·</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setValue("allowed_programs", [], {
+                              shouldDirty: true,
+                            })
+                          }
+                          className="text-muted-foreground hover:underline"
+                        >
+                          Allow All
+                        </button>
+                      </div>
+                    </div>
+                    <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-md border border-input p-2.5">
+                      {availableProgramsForAllowedInstitutes.map((prog) => {
+                        const pid = String(prog.id)
+                        return (
+                          <label
+                            key={pid}
+                            className="flex cursor-pointer items-center gap-2 text-xs"
+                          >
+                            <Checkbox
+                              checked={watchedPrograms.includes(pid)}
+                              onCheckedChange={() =>
+                                setValue(
+                                  "allowed_programs",
+                                  toggleArr(watchedPrograms, pid),
+                                  { shouldDirty: true }
+                                )
+                              }
+                            />
+                            <span>{prog.name}</span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      Leave unchecked to allow all programmes &amp; courses, or restrict to specific programmes.
                     </p>
                   </div>
                 </div>
@@ -641,10 +1030,7 @@ export default function ApplicationFormsPage() {
                     <Input
                       type="number"
                       min="0"
-                      value={form.fees}
-                      onChange={(e) =>
-                        setForm({ ...form, fees: e.target.value })
-                      }
+                      {...register("fees")}
                       className="h-9 text-xs"
                     />
                   </div>
@@ -652,17 +1038,22 @@ export default function ApplicationFormsPage() {
                     <Label className="mb-1 block text-xs font-semibold">
                       Tax (%)
                     </Label>
-                    <FormSelect
-                      value={form.tax}
-                      onChange={(e) =>
-                        setForm({ ...form, tax: e.target.value })
-                      }
-                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                    >
-                      <option value="0">0%</option>
-                      <option value="5">5%</option>
-                      <option value="18">18%</option>
-                    </FormSelect>
+                    <Controller
+                      control={control}
+                      name="tax"
+                      render={({ field }) => (
+                        <FormSelect
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          className="h-9 w-full text-xs"
+                        >
+                          <option value="0">0%</option>
+                          <option value="5">5%</option>
+                          <option value="12">12%</option>
+                          <option value="18">18%</option>
+                        </FormSelect>
+                      )}
+                    />
                   </div>
                   <div>
                     <Label className="mb-1 block text-xs font-semibold">
@@ -679,17 +1070,22 @@ export default function ApplicationFormsPage() {
                     <Label className="mb-1 block text-xs font-semibold">
                       Payment Gateway
                     </Label>
-                    <FormSelect
-                      value={form.gateway}
-                      onChange={(e) =>
-                        setForm({ ...form, gateway: e.target.value })
-                      }
-                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                    >
-                      <option value="razorpay">Razorpay</option>
-                      <option value="cashfree">Cashfree</option>
-                      <option value="stripe">Stripe</option>
-                    </FormSelect>
+                    <Controller
+                      control={control}
+                      name="gateway"
+                      render={({ field }) => (
+                        <FormSelect
+                          value={field.value}
+                          onValueChange={field.onChange}
+                          className="h-9 w-full text-xs"
+                        >
+                          <option value="razorpay">Razorpay</option>
+                          <option value="cashfree">Cashfree</option>
+                          <option value="payu">PayU</option>
+                          <option value="stripe">Stripe</option>
+                        </FormSelect>
+                      )}
+                    />
                   </div>
                 </div>
 
@@ -697,27 +1093,8 @@ export default function ApplicationFormsPage() {
                   Fee Calculation: Base ₹{feesNum.toLocaleString("en-IN")} + Tax (
                   {taxPct}% = ₹{taxAmt.toLocaleString("en-IN")}) = Total Payable{" "}
                   <strong>₹{totalAmt.toLocaleString("en-IN")}</strong> via{" "}
-                  <span className="uppercase">{form.gateway}</span>
+                  <span className="uppercase">{watchedGateway}</span>
                 </div>
-              </div>
-
-              {/* Form Name */}
-              <div className="border-t border-border pt-3">
-                <Label className="mb-1 block text-xs font-semibold">
-                  Form Name *
-                </Label>
-                <Input
-                  required
-                  value={form.form_name}
-                  onChange={(e) =>
-                    setForm({ ...form, form_name: e.target.value })
-                  }
-                  placeholder="form1"
-                  className="h-9 text-xs font-mono"
-                />
-                <p className="mt-1 text-[10px] text-muted-foreground">
-                  Example: <code>form1</code> → Standard Multi-Step University Admission Application Template
-                </p>
               </div>
             </div>
 

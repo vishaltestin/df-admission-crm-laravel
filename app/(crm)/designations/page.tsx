@@ -1,5 +1,7 @@
 "use client"
 
+import { getUacAction, mutateUacAction } from "@/app/actions/uac"
+
 import * as React from "react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -52,8 +54,8 @@ export default function DesignationsPage() {
 
   const load = React.useCallback(async () => {
     try {
-      const r = await fetch("/api/uac?entity=designations")
-      const d = await r.json()
+      const r = await getUacAction("entity=designations")
+      const d = r
       setItems(d.items || [])
       setOrganizations(d.organizations || [])
     } finally {
@@ -81,16 +83,12 @@ export default function DesignationsPage() {
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
-    const res = await fetch("/api/uac", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateUacAction({
         entity: "designations",
         action: editing ? "update" : "create",
         id: editing?.id,
         ...form,
-      }),
-    })
+      })
     if (!res.ok) {
       toast.error("Failed to save designation")
       return
@@ -107,15 +105,11 @@ export default function DesignationsPage() {
       title: `Delete ${selectedIds.length} Selected Designation(s)?`,
       description: `Are you sure you want to permanently delete ${selectedIds.length} selected designation(s)? This cannot be undone.`,
       onConfirm: async () => {
-        const res = await fetch("/api/uac", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        const res = await mutateUacAction({
             entity: "designations",
             action: "bulk_delete",
             ids: selectedIds,
-          }),
-        })
+          })
         if (res.ok) {
           toast.success(`${selectedIds.length} designation(s) deleted`)
           setSelectedIds([])
@@ -251,15 +245,11 @@ export default function DesignationsPage() {
                     title: "Delete Designation?",
                     description: `Are you sure you want to permanently delete designation "${d.name}"? This action cannot be undone.`,
                     onConfirm: async () => {
-                      const res = await fetch("/api/uac", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      const res = await mutateUacAction({
                           entity: "designations",
                           action: "delete",
                           id: d.id,
-                        }),
-                      })
+                        })
                       if (res.ok) {
                         toast.success("Designation deleted")
                         load()

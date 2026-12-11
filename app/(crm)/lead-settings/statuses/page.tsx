@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -74,8 +76,8 @@ export default function LeadStatusesPage() {
   const load = React.useCallback(async () => {
     try {
       const [r1, r2] = await Promise.all([
-        fetch("/api/crm-resources?resource=statuses").then((r) => r.json()),
-        fetch("/api/crm-resources?resource=sub_statuses").then((r) => r.json()),
+        getCrmResourceAction("resource=statuses"),
+        getCrmResourceAction("resource=sub_statuses"),
       ])
       setItems(r1.items || [])
       setSubStatuses(r2.items || [])
@@ -187,10 +189,7 @@ export default function LeadStatusesPage() {
   async function saveMain(e: React.FormEvent) {
     e.preventDefault()
     if (!mainForm.name.trim()) return
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateCrmResourceAction({
         resource: "statuses",
         action: editingMain ? "update" : "create",
         id: editingMain?.id,
@@ -198,8 +197,7 @@ export default function LeadStatusesPage() {
         color: mainForm.color,
         sort_order: Number(mainForm.sort_order || 0),
         is_active: mainForm.is_active,
-      }),
-    })
+      })
     if (res.ok) {
       toast.success(editingMain ? "Lead status updated!" : "Lead status created!")
       setShowMainModal(false)
@@ -212,10 +210,7 @@ export default function LeadStatusesPage() {
   async function saveSub(e: React.FormEvent) {
     e.preventDefault()
     if (!subForm.name.trim() || !subForm.status_id) return
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await mutateCrmResourceAction({
         resource: "sub_statuses",
         action: editingSub ? "update" : "create",
         id: editingSub?.id,
@@ -223,8 +218,7 @@ export default function LeadStatusesPage() {
         name: subForm.name.trim(),
         sort_order: Number(subForm.sort_order || 0),
         is_active: subForm.is_active,
-      }),
-    })
+      })
     if (res.ok) {
       toast.success(editingSub ? "Sub-status updated!" : "Sub-status added!")
       setShowSubModal(false)
@@ -406,17 +400,11 @@ export default function LeadStatusesPage() {
                                       ? `Deleting "${st.name}" will also remove its ${subs.length} dependent sub-status(es). This action cannot be undone.`
                                       : `Are you sure you want to delete lead status "${st.name}"?`,
                                   onConfirm: async () => {
-                                    await fetch("/api/crm-resources", {
-                                      method: "POST",
-                                      headers: {
-                                        "Content-Type": "application/json",
-                                      },
-                                      body: JSON.stringify({
+                                    await mutateCrmResourceAction({
                                         resource: "statuses",
                                         action: "delete",
                                         id: st.id,
-                                      }),
-                                    })
+                                      })
                                     toast.success("Lead status deleted")
                                     load()
                                   },
@@ -505,21 +493,11 @@ export default function LeadStatusesPage() {
                                               title: "Delete this Sub Status?",
                                               description: `Remove sub-status "${sub.name}" under "${st.name}"?`,
                                               onConfirm: async () => {
-                                                await fetch(
-                                                  "/api/crm-resources",
-                                                  {
-                                                    method: "POST",
-                                                    headers: {
-                                                      "Content-Type":
-                                                        "application/json",
-                                                    },
-                                                    body: JSON.stringify({
+                                                await mutateCrmResourceAction({
                                                       resource: "sub_statuses",
                                                       action: "delete",
                                                       id: sub.id,
-                                                    }),
-                                                  }
-                                                )
+                                                    })
                                                 toast.success(
                                                   "Sub-status deleted"
                                                 )

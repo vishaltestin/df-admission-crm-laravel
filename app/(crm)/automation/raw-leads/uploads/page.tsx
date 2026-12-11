@@ -1,8 +1,11 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { toast } from "sonner"
+import { downloadExcelWorkbook, parseSpreadsheetBytes } from "@/lib/excel"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
 import { LeadCreateApiModal } from "@/components/crm/lead-create-api-modal"
 import { Card } from "@/components/ui/card"
@@ -42,8 +45,7 @@ export default function RawLeadUploadsPage() {
   )
 
   const load = React.useCallback(() => {
-    fetch("/api/crm-resources?resource=raw_data&sub=uploads")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=raw_data&sub=uploads")
       .then((d) => setUploads(d.uploads || d.items || []))
       .finally(() => setLoading(false))
   }, [])
@@ -55,30 +57,35 @@ export default function RawLeadUploadsPage() {
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    const text = await file.text()
-    const lines = text.split(/\r?\n/).filter((l) => l.trim())
-    const rows = lines.slice(1).map((line) => {
-      const [name, mobile, course, city, campaign, source] = line
-        .split(",")
-        .map((s) => s.trim())
-      return { name, mobile, course, city, campaign, source }
-    })
-    const res = await fetch("/api/crm-resources", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        resource: "raw_data",
-        action: "bulk_csv",
-        file_name: file.name,
-        rows,
-      }),
-    })
-    const out = await res.json()
-    if (res.ok) {
-      toast.success(
-        `Uploaded ${file.name}: ${out.valid} valid, ${out.duplicate || 0} duplicates!`
-      )
-      load()
+    try {
+      const buf = await file.arrayBuffer()
+      const parsed = parseSpreadsheetBytes(buf)
+      const rows = parsed.rows.map((r) => ({
+        name: r.name || "",
+        mobile: r.mobile || "",
+        email: r.email || "",
+        course: r.course || r.programme || "",
+        city: r.city || "",
+        campaign: r.campaign || "",
+        source: r.lead_source || r.source || "",
+      }))
+      const res = await mutateCrmResourceAction({
+          resource: "raw_data",
+          action: "bulk_csv",
+          file_name: file.name,
+          rows,
+        })
+      const out = res
+      if (res.ok) {
+        toast.success(
+          `Uploaded ${file.name}: ${out.valid} valid, ${out.duplicate || 0} duplicates!`
+        )
+        load()
+      } else {
+        toast.error(out.error || "Upload failed")
+      }
+    } catch {
+      toast.error("Could not parse Excel/CSV file")
     }
     e.target.value = ""
   }
@@ -214,10 +221,10 @@ export default function RawLeadUploadsPage() {
                 className="h-8 cursor-pointer bg-[#405189] text-xs font-semibold text-white hover:bg-[#364574]"
               >
                 <label>
-                  <i className="ri-upload-line mr-1" /> Upload File
+                  <i className="ri-upload-line mr-1" /> Upload Excel / CSV
                   <input
                     type="file"
-                    accept=".csv"
+                    accept=".xlsx,.xls,.csv"
                     onChange={handleFileUpload}
                     className="hidden"
                   />
@@ -226,20 +233,34 @@ export default function RawLeadUploadsPage() {
               <Button
                 size="sm"
                 onClick={() => {
-                  const blob = new Blob(
+                  downloadExcelWorkbook(
+                    "raw_leads_sample.xlsx",
+                    "Raw Leads Sample",
                     [
-                      "name,mobile,course,city,campaign,source\nRiya Sen,9871122334,MBA Marketing,Guwahati,Admission 2026,Facebook\nAditya Roy,9872233445,B.Tech CSE,Delhi,Admission 2026,Google\n",
-                    ],
-                    { type: "text/csv" }
+                      {
+                        name: "Riya Sen",
+                        mobile: "9871122334",
+                        email: "riya.sen@example.com",
+                        course: "MBA Marketing",
+                        city: "Guwahati",
+                        campaign: "Admission 2026",
+                        source: "Facebook",
+                      },
+                      {
+                        name: "Aditya Roy",
+                        mobile: "9872233445",
+                        email: "aditya.roy@example.com",
+                        course: "B.Tech CSE",
+                        city: "Delhi",
+                        campaign: "Admission 2026",
+                        source: "Google",
+                      },
+                    ]
                   )
-                  const a = document.createElement("a")
-                  a.href = URL.createObjectURL(blob)
-                  a.download = "raw_leads_sample.csv"
-                  a.click()
                 }}
-                className="h-8 bg-[#299cdb] text-xs font-semibold text-white hover:bg-[#2389c2]"
+                className="h-8 bg-[#0ab39c] text-xs font-semibold text-white hover:bg-[#099885]"
               >
-                <i className="ri-download-line mr-1" /> Download Sample CSV
+                <i className="ri-file-excel-2-line mr-1" /> Sample Excel (.xlsx)
               </Button>
               <Button
                 size="sm"
@@ -303,18 +324,14 @@ export default function RawLeadUploadsPage() {
             </Button>
             <Button
               onClick={async () => {
-                const res = await fetch("/api/crm-resources", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
+                const res = await mutateCrmResourceAction({
                     resource: "raw_data",
                     action: "send_batch_comm",
                     upload_id: commBatch.id,
                     channel: commChannel,
                     message: commMessage,
-                  }),
-                })
-                const out = await res.json()
+                  })
+                const out = res
                 if (res.ok) {
                   toast.success(
                     `Dispatched ${commChannel.toUpperCase()} to ${out.count} raw leads!`

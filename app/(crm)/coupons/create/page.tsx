@@ -1,5 +1,7 @@
 "use client"
 
+import { mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -38,15 +40,11 @@ export default function CreateCouponPage() {
         <form
           onSubmit={async (e) => {
             e.preventDefault()
-            const res = await fetch("/api/crm-resources", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
+            const res = await mutateCrmResourceAction({
                 resource: "coupons",
                 action: "create",
                 ...form,
-              }),
-            })
+              })
             if (res.ok) {
               toast.success("Coupon created!")
               router.push("/coupons")

@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
 import { Card } from "@/components/ui/card"
@@ -14,8 +16,7 @@ export default function LeadDistributionReportPage() {
   >([])
 
   React.useEffect(() => {
-    fetch("/api/crm-resources?resource=reports")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=reports")
       .then((d) => {
         const leads = d.leads || []
         const users = d.users || []

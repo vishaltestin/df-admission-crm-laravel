@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { toast } from "sonner"
 import { BreadcrumbBar } from "@/components/crm/breadcrumb-bar"
@@ -33,8 +35,7 @@ export default function MarketingEventsPage() {
   })
 
   const load = React.useCallback(() => {
-    fetch("/api/crm-resources?resource=marketing_events")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=marketing_events")
       .then((d) => setItems(d.items || []))
   }, [])
 
@@ -103,15 +104,11 @@ export default function MarketingEventsPage() {
                     title: "Delete Marketing Event?",
                     description: `Are you sure you want to delete event "${ev.name}"?`,
                     onConfirm: async () => {
-                      await fetch("/api/crm-resources", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
+                      await mutateCrmResourceAction({
                           resource: "marketing_events",
                           action: "delete",
                           id: ev.id,
-                        }),
-                      })
+                        })
                       toast.success("Event deleted")
                       load()
                     },
@@ -166,16 +163,12 @@ export default function MarketingEventsPage() {
           <form
             onSubmit={async (e) => {
               e.preventDefault()
-              const res = await fetch("/api/crm-resources", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+              const res = await mutateCrmResourceAction({
                   resource: "marketing_events",
                   action: editing ? "update" : "create",
                   id: editing?.id,
                   ...form,
-                }),
-              })
+                })
               if (res.ok) {
                 toast.success(editing ? "Event updated!" : "Event added!")
                 setShowModal(false)

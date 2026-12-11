@@ -1,5 +1,7 @@
 "use client"
 
+import { getCrmResourceAction, mutateCrmResourceAction } from "@/app/actions/crm-resources"
+
 import * as React from "react"
 import { useParams, useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -39,8 +41,7 @@ export default function EditCouponPage() {
   })
 
   React.useEffect(() => {
-    fetch("/api/crm-resources?resource=coupons")
-      .then((r) => r.json())
+    getCrmResourceAction("resource=coupons")
       .then((d) => {
         const c = (d.items || []).find(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -71,16 +72,12 @@ export default function EditCouponPage() {
         <form
           onSubmit={async (e) => {
             e.preventDefault()
-            const res = await fetch("/api/crm-resources", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
+            const res = await mutateCrmResourceAction({
                 resource: "coupons",
                 action: "update",
                 id: params.id,
                 ...form,
-              }),
-            })
+              })
             if (res.ok) {
               toast.success("Coupon updated!")
               router.push("/coupons")
